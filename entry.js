@@ -49,7 +49,7 @@ function display(c,local){
  for(const [name,t] of [['校园用法',c.use],['建议记录',c.record]])if(t){const p=el('p','body-copy');p.append(el('strong','',name),t);panel.append(p)}
  const acts=el('div','actions'),ext=link(c.url?'打开原帖':'在小红书搜索这条笔记',c.url||'https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent((c.title+' '+(c.author||'')).trim())+'&type=51')
  ext.target='_blank';ext.rel='noopener noreferrer'
- const badges=el('span');c.goals.forEach((i,k)=>{if(k)badges.append('　');badges.append(link(goals[i],'#l'+(i+1)))});acts.append(badges,ext);panel.append(acts)
+ const badges=el('span');c.goals.forEach(i=>{badges.append(link(goals[i],'#l'+(i+1)))});acts.append(badges,ext);panel.append(acts)
  const ctl=el('div','edit-options')
  ctl.append(button('查看图片',()=>view(c)))
  if(local){
@@ -164,7 +164,8 @@ function scanState(msg,loading=false){
  scanMessage.textContent=msg;inFlight=loading;scanBtn.disabled=loading
  scanBtn.hidden=!pics.length;scanBtn.textContent=loading?'识别中…':'重新识别'
  $('#readprogress').hidden=!loading
- all('#case-form button[type=submit]').forEach(b=>b.disabled=loading||autoBusy)
+ all('#case-form button[type=submit]').forEach(b=>b.disabled=autoBusy||(loading&&b.value!=='local'))
+ form.querySelector('[value=local]').textContent=loading?'跳过识别，存到主页':'保存到本机'
  $('#post-search').disabled=loading
 }
 function stopScan(){
@@ -178,13 +179,17 @@ function resetShot(c){
 }
 for(const k of [...attrs,'group'])$('#c'+k).addEventListener('input',()=>edited.add(k))
 $('#targets').addEventListener('change',()=>edited.add('goals'))
+function getWorker(){
+ if(!worker)worker=new Worker('ocr/scan.js?v=5')
+ return worker
+}
 function scanJS(blob,epoch,position){
  return new Promise((resolve,reject)=>{
-  if(!worker)worker=new Worker('ocr/scan.js?v=4')
-  const id=++serial,w=worker
-  let to=setTimeout(()=>{if(w===worker){w.terminate();worker=null}reject(Error('加载超时，请重试。'))},160000)
+  const id=++serial,w=getWorker()
+  let to=setTimeout(()=>{if(w===worker){w.terminate();worker=null}reject(Error('加载超时，请重试。'))},60000)
   w.onerror=()=>{clearTimeout(to);w.terminate();if(w===worker)worker=null;reject(Error('组件加载失败。'))}
   w.onmessage=e=>{
+   if(e.data.status&&epoch===scanEpoch){scanState(e.data.status,true);return}
    if(e.data.id!==id||epoch!==scanEpoch)return
    if(e.data.progress!==undefined){scanState('正在识别第 '+position+' 张截图 · '+e.data.progress+'%',true);return}
    clearTimeout(to);w.onmessage=null;w.onerror=null
@@ -242,7 +247,7 @@ async function scanShots(force=false){
  stopScan()
  const epoch=scanEpoch,inputs=[...pics]
  if(force)shotCache.clear()
- scanState('正在读取截图。首次需加载约 26 MB 的识别组件…',true)
+ scanState('正在准备识别。首次加载约 26 MB，可跳过识别直接保存图片。',true)
  let ans
  try{
   const pages=[]
@@ -251,7 +256,7 @@ async function scanShots(force=false){
    if(i)scanState('正在识别第 '+(i+1)+' 张截图…',true)
    pages.push(await readOne(inputs[i],epoch,i+1))
   }
-  if(epoch!==scanEpoch||!editor.open)return
+  if(epoch!==scanEpoch||!editor.open||processing)return
   ans=decodeShots(pages)
  }catch(e){
   if(epoch!==scanEpoch)return
@@ -280,9 +285,8 @@ async function scanShots(force=false){
   if(epoch!==scanEpoch)return
   editID=archiveID=c.id
   changed=false
-  scanView.textContent='查看归档位置';scanView.hidden=false;scanView.onclick=()=>{if(changed){form.requestSubmit(form.querySelector('[value=local]'));return}editor.close();jump(c.id)}
-  scanState('已自动存到本机 · '+locationName+'。'+suffix)
-  $('#case-form button[value=local]').textContent='保存并查看'
+  scanState('')
+  editor.close();jump(c.id);notify('已自动存到本机 · '+locationName+'。'+suffix)
  }catch{scanState('已识别。浏览器存储不可用，请检查剩余空间或网站权限。')}
  finally{autoBusy=false;all('#case-form button[type=submit]').forEach(b=>b.disabled=inFlight)}
 }
@@ -305,7 +309,14 @@ function openEditor(c){
  all('#targets input').forEach((box,i)=>box.checked=c?c.goals.includes(i):false)
  resetShot(c);form.querySelector('[value=local]').textContent='保存到本机';tips();previews();editor.showModal();editor.scrollTop=0
 }
-$('#add-case').onclick=()=>openEditor()
+$('#add-case').onclick=()=>{
+ openEditor()
+ if(!worker&&!navigator.connection?.saveData)try{
+  const w=getWorker()
+  w.onerror=()=>{w.terminate();if(worker===w)worker=null}
+  w.postMessage({warm:true})
+ }catch{}
+}
 form.oninput=()=>{changed=true;fail('')}
 for(const d of [editor,release,viewer]){
  d.querySelector('.close').onclick=()=>{if(d!==editor||(!processing&&(!changed||confirm('放弃尚未保存的修改？'))))d.close()}
@@ -314,6 +325,7 @@ for(const d of [editor,release,viewer]){
 async function addPictures(files){
  if(processing||autoBusy)return
  if(!editor.open)openEditor()
+ if(inFlight)stopScan()
  const previousCount=pics.length;fail('');processing=true
  try{
  for(const f of files){
@@ -338,7 +350,11 @@ document.addEventListener('dragleave',()=>$('#drop').classList.remove('over'))
 document.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();$('#drop').classList.remove('over');if(!release.open&&!viewer.open&&!dlg.open)addPictures([...e.dataTransfer.files])}})
 form.onsubmit=async e=>{
  e.preventDefault()
- if(processing||inFlight||autoBusy)return fail('请等图片识别完成。')
+ if(processing||autoBusy)return fail('正在处理图片，请稍候。')
+ if(inFlight){
+  if(e.submitter?.value!=='local')return fail('识别完成后才能发布。')
+  stopScan()
+ }
  if(!pics.length)return fail('请先添加一张案例截图。')
  const prev=temp.find(x=>x.id===editID)
  const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:prev?.created||Date.now(),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(box=>Number(box.value))}

@@ -8,14 +8,25 @@ ort.env.logLevel='error'
 let engine=null
 async function init(){
  const opt={executionProviders:['wasm'],graphOptimizationLevel:'all'}
+ let completed=0
  async function load(f){
   const response=await fetch(f,{cache:'force-cache'})
   if(!response.ok)throw Error('无法加载 '+f)
-  return response.arrayBuffer()
+  const data=await response.arrayBuffer()
+  completed++
+  postMessage({status:completed===4?'正在启动识别组件…':'正在加载识别组件（'+completed+'/4）…'})
+  return data
  }
- const [det,rec,keys]=await Promise.all(['det.onnx','rec.onnx','keys.txt'].map(load))
- const D=await ort.InferenceSession.create(det,opt)
- const R=await ort.InferenceSession.create(rec,opt)
+ const wasm='ort-wasm-simd.wasm'
+ const [det,rec,keys,binary]=await Promise.all(['det.onnx','rec.onnx','keys.txt',wasm].map(load))
+ // Fetch the runtime alongside both models, including on a cold cache.
+ const url=URL.createObjectURL(new Blob([binary],{type:'application/wasm'}))
+ ort.env.wasm.wasmPaths={[wasm]:url}
+ let D,R
+ try{
+  D=await ort.InferenceSession.create(det,opt)
+  R=await ort.InferenceSession.create(rec,opt)
+ }finally{URL.revokeObjectURL(url)}
  return {D,R,chars:['',...new TextDecoder().decode(keys).replace(/\r/g,'').split('\n'),' ']}
 }
 function pixels(ctx,w,h,out,n=0,pad=w){
@@ -95,12 +106,17 @@ async function read(bitmap,model,id){
  return result.sort((a,b)=>Math.abs(a.cy-b.cy)<Math.min(a.h,b.h)*.32?a.x-b.x:a.cy-b.cy)
 }
 let work=Promise.resolve()
-onmessage=({data:{id,blob}})=>{
+onmessage=({data:{id,blob,warm}})=>{
+ if(warm){
+  if(!engine){engine=init();engine.catch(()=>{engine=null})}
+  return
+ }
  work=work.then(async()=>{
   let bitmap
   try{
    if(!engine)engine=init()
    const model=await engine
+   postMessage({id,progress:0})
    bitmap=await createImageBitmap(blob)
    const rows=await read(bitmap,model,id)
    postMessage({id,rows,width:bitmap.width,height:bitmap.height})
