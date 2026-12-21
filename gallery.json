@@ -1,0 +1,4 @@
+---
+layout: null
+---
+{% assign saved = site.static_files | where_exp: "item", "item.path contains '/cases/case-'" %}{{ saved | map: "name" | jsonify }}

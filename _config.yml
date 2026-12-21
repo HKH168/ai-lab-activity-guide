@@ -1,0 +1,2 @@
+plugins: []
+exclude: [README.md, cases/README.md]
