@@ -47,9 +47,9 @@ function display(c,local){
  if(c.author)panel.append(el('div','meta',c.author))
  if(c.text)panel.append(el('p','body-copy',c.text))
  for(const [name,t] of [['校园用法',c.use],['建议记录',c.record]])if(t){const p=el('p','body-copy');p.append(el('strong','',name),t);panel.append(p)}
- const acts=el('div','actions'),ext=link(c.url?'打开原帖':'在小红书搜索这条笔记',c.url||'https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent(c.title)+'&type=51')
+ const acts=el('div','actions'),ext=link(c.url?'打开原帖':'在小红书搜索这条笔记',c.url||'https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent((c.title+' '+(c.author||'')).trim())+'&type=51')
  ext.target='_blank';ext.rel='noopener noreferrer'
- acts.append(el('span','',c.goals.map(i=>goals[i]).join('　')),ext);panel.append(acts)
+ const badges=el('span');c.goals.forEach((i,k)=>{if(k)badges.append('　');badges.append(link(goals[i],'#l'+(i+1)))});acts.append(badges,ext);panel.append(acts)
  const ctl=el('div','edit-options')
  ctl.append(button('查看图片',()=>view(c)))
  if(local){
@@ -73,9 +73,228 @@ goals.forEach((title,i)=>{const l=el('label'),b=el('input');b.type='checkbox';b.
 function tips(){const u=extract($('#curl').value);$('#link-note').textContent=u?'已识别网址 · '+new URL(u).hostname:$('#curl').value.trim()?'请粘贴含 http:// 或 https:// 的网址。':'不填链接时，按标题在小红书搜索。'}
 $('#curl').oninput=tips
 $('#curl').addEventListener('change',()=>{const v=$('#curl').value;const u=extract(v);if(!u)return;const name=v.split(/https?:\/\//i)[0].replace(/^\d+\s+/,'').split('发布了一篇笔记')[0].replace(/[，,。!！\s]+$/,'').trim();if(!$('#ctitle').value&&name.length>=3&&name.length<=70&&!/复制|小红书|打开/.test(name))$('#ctitle').value=name;$('#curl').value=u;tips()})
+// Work exclusively with the uploaded pixels. An ambiguous match must not be passed off as a verified URL.
+function decodeShots(pages){
+ const normalize=t=>t.replace(/[ＡA][1lＩ](?=[\u3400-\u9fff+＋]|$)/gi,'AI').replace(/^[?、·：:]+/,'').replace(/一[句向]适海报/g,'一句话海报').replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g,'$1').trim()
+ const ignore=/^(?:已关注|关注|互相关注|粉丝|小红书|关注我|赞|评论|收藏|分享|热门|推荐|笔记|图片|展开|编辑|复制链接|返回|搜索|首页|消息|发现|更多|发消息|IP属地.*|编辑于.*|发布于.*|说点什么.*|共\s*\d+\s*条评论|作者赞过|长按.*|[\d:.： /%年月日-]+|[.。…·]+|[0-9.万wWkK]+[☆★][\d.万]+评论)$/
+ let heading='',author='',best=0,url='',content=[],qr=''
+ for(let page=0;page<pages.length;page++){
+  const {rows,width,height,code}=pages[page]
+  const all=rows.map(o=>({...o,t:normalize(o.text)})).filter(o=>o.t)
+  const raw=all.map(o=>o.t).join('\n')
+  if(/添加案例|原帖链接或小红书分享文字/.test(raw)&&/保存到本机|案例标题|选择截图/.test(raw)&&/实验室目标|校园用法|自动搜帖/.test(raw))return {problem:'这是添加案例窗口的截图。请选择里面那篇笔记的原始截图，以免把表单文字当成案例。'}
+  if(width>height*1.7&&all.filter(o=>o.y>.68&&o.t.length>=8).length>2)return {problem:'这张图里可能有多篇笔记。请逐篇截图添加，同一篇的多张图片可以一起选。'}
+  const xhsLink=t=>{const m=t.match(/https?:\/\/(?:(?:www\.|m\.)?xiaohongshu\.com\/(?:explore|discovery\/item)\/[a-z0-9]{24}|xhslink\.com\/(?:[a-z]\/)?[a-z0-9]{5,})(?:\?[\w.%=&+-]+)?/i);return m?m[0].replace(/^http:/,'https:'):''}
+  url=url||xhsLink(code||'')||xhsLink(raw)
+  const follow=all.find(o=>/^(?:已|互相)?关注$/.test(o.t)&&o.y<.23)
+  let person=follow&&all.filter(o=>o.r<=follow.x+.012&&o.t.length<32&&!ignore.test(o.t)&&Math.abs(o.cy-follow.cy)<Math.max(o.h,follow.h)*.55&&o.score>.69).at(-1)
+  if(!author&&person)author=person.t.replace(/^[@·]+/,'')
+  const side=!!(person&&person.x>.36&&width>height*.86&&all.filter(o=>o.x>person.x-.14).length>=4)
+  const foot=all.find(o=>o.y>.5&&/^(说点什么|共\d+条评论|发布于|编辑于)/.test(o.t))
+  let data=all.filter(o=>o!==person&&o.t.length>=2&&!ignore.test(o.t)&&(!foot||o.cy<foot.cy-.003)&&o.score>.64&&(!follow||o.cy>follow.cy+.005)&&(!side||o.x>=person.x-.12)&&!/https?:\/\/|小红书号|^[·.\d]+[万kKwW]$|^[#＃]/.test(o.t))
+  if(!data.length)continue
+  const key=/AI|人工智能|黑客松|展览|互动|装置|大赛|征集|年会|开[放学]日|体验|联名|艺术|策划|共创|海报|分享会|活动|工作坊|作品展|交换局|市集|项目|团建|招新|挑战|破冰|玩法|招募|游戏|展览|创意|比赛|训练营|发布会|设计|校园|展会|创业|故事|社团|大会|游园|品牌|线下|快闪|拍照|打卡|路演|实战|交流|展陈|派对|手作|互动墙|人生|交流会/i
+  const median=data.map(o=>o.h).sort((a,b)=>a-b)[Math.floor(data.length/2)]
+  const grade=(o,i)=>{
+   let n=o.score*2+(key.test(o.t)?4:0)+(o.t.length>=5&&o.t.length<34?2:0)+Math.min(o.h/median,2)
+   if(i===0)n+=side?7:1.5
+   if(!side&&o.y>.42&&o.x<.15&&o.h>=median*.85)n+=2.3
+   if(o.x>.47&&!side)n-=1.6
+   if(/[，。；]$/.test(o.t)||/^(?:大家|如果|我们|今天|这次|每个|为了|首先|还有|希望|本次|点击|评论区|参与方式|活动时间|活动地点|时间|地点|日期|报名|欢迎|步骤|第[一二三四五]|地址|规则|具体|材料|预算)/.test(o.t))n-=3
+   if(o.t.length<=3)n-=1.8
+   if(o.score<.77)n-=3
+   return n
+  }
+  let winner=0
+  for(let i=1;i<data.length;i++)if(grade(data[i],i)>grade(data[winner],winner))winner=i
+  const first=data[winner];let title=first.t
+  const next=data[winner+1]
+  if(next&&first.r>.84&&Math.abs(next.x-first.x)<.05&&next.h>first.h*.91&&next.t.length<12&&next.cy-first.cy<first.h*1.45&&!/[。！？!?]$/.test(title)&&!/[，。]/.test(next.t))title+=next.t
+  if(!heading&&title.length>1){heading=title;best=first.score}
+  const useful=data.filter(o=>!heading.includes(o.t)&&!/^.{0,5}[：:]\s*$/.test(o.t)&&o.score>.71&&!/^(©|www\.|@|[0-9]+[.:：]\d+|小红书)/i.test(o.t)&&o.t.length>2)
+  for(const o of useful)if(!content.includes(o.t))content.push(o.t)
+ }
+ if(!heading)return {problem:'没有读到清楚的帖子标题。请换有标题或正文的原图，或直接粘贴小红书分享文字。'}
+ const title=heading.slice(0,76),txt=content.join(' '),keywords=title+' '+txt
+ const patterns=[
+ [/互动(装置|墙|展|体验|空间)|装置艺术|沉浸式|互动打卡|快闪店|开放日|体验展|展陈|打卡点|装置设计|展览|展馆|艺术展|展台|投票墙|留言墙|展会|展区|参观|展厅|互动游戏墙|拍照墙|创意市集|互动区|体验区|灯光秀|嘉年华|游园会|互动大屏|装置/gi,/视觉|布展|展示|开放周|博览|博物馆|墙|空间|打卡|市集|游园|体验|布置|互动|展板/g],
+ [/联动|联名|跨界|跨品牌|品牌合作|作品征集|有奖征集|创意征集|征集|征稿|投稿|话题挑战|品牌营销|品牌活动|品牌策划|文创大赛|海报大赛|创意大赛|品牌推广|校园IP/g,/品牌|推广|同款|主题|创意赛|广告|IP形象|话题|合作|文创|评选|商家|联合|投票|行业|赞助/g],
+ [/小游戏|交换局|破冰|团建|工作坊|社群|分享会|见面会|茶话会|交流会|共创|交友|年会|迎新|招新|招募|招人|招队友|组队|找搭子|招贤|沙龙|训练营|开放麦|共学|社团|游戏局|手作|座谈会|读书会|联谊|同好|实训|培训|经验分享|课程|桌游|半成品/g,/游戏|交流|成员|分享|伙伴|兴趣|互动环节|招收|团队|聚会|轮流|挑战|报名|共建|招录|社交|人才|带教|教学|同学|晚会/g],
+ [/黑客松|hackathon|项目实践|项目展示|开发赛|编程赛|创客大赛|创作大赛|创新大赛|应用大赛|开发大赛|作品展|原型|路演|项目实战|作品展示|demo|短电影|成果展|实战赛|试用|实测|孵化|成果转化|产品发布|创业大赛|校企合作/gi,/比赛|参赛|评委|作品|开发|技术赛|上线|搭建|项目|产品|实战|创业|模型|落地|测试|编程|代码|实践/g]]
+ const score=(s,r)=>new Set(s.match(r)||[]).size
+ const values=patterns.map(([a,b])=>score(title,a)*10+score(title,b)*3+Math.min(score(txt,a),4)*3+Math.min(score(txt,b),5))
+ let group=values.indexOf(Math.max(...values))
+ if(!Math.max(...values))group=2
+ const labs=[/品牌宣传|打卡|体验展|开放日|互动装置|互动墙|推广|宣传|联名|联动|快闪|迎新|嘉年华|摆摊|路人|征集|展览|科普|游客|游园|市集|展陈|展会/g,/招新|招募|招录|招人|校招|招聘|找队友|找搭子|招队友|招收|申请入组|选拔|面试|组队|人才|纳新|招贤|入团|入会/g,/工作坊|学习|训练营|集训|实训|课程|教学|经验分享|分享会|共学|技能|培训|交流会|交换局|沙龙|技术分享|知识|技巧|实践课|团建|破冰|小游戏/g,/项目实践|开发|项目|原型|路演|测试|试用|黑客松|hackathon|产品|用户反馈|迭代|作品|编程|创作|实战|比赛|大赛|demo|短电影|需求/gi,/校企|孵化|合作|试点|转化|签约|商业化|企业|产业|投资|创业|落地|品牌联名|跨界|联合主办|联动|赞助|联名|资源对接|成果转让/g]
+ const ranks=labs.map((r,i)=>({i,v:score(title,r)*5+Math.min(3,score(txt,r))*2}))
+ const primary=[0,0,2,3][group]
+ ranks[primary].v+=3
+ if(/招新|招募|纳新|校招|招收|招人|招贤/.test(title))ranks[1].v+=10
+ if(/成果转化|项目孵化|合作对接|校企合作|产学研/.test(title))ranks[4].v+=10
+ const chosen=ranks.sort((a,b)=>b.v-a.v).filter((v,i)=>i===0||v.v>=3).slice(0,2).map(v=>v.i)
+ const labels=content.filter(t=>t.length<23&&/猜提示词$|大挑战$|大作战$|赛$|计划$|环节$|互动区$|体验区$|工作坊$|装置$|第.站|交流会$|展区$|市集$/.test(t)&&!/[。！？，]/.test(t)&&!/^让|我们|大家/.test(t))
+ const prose=[]
+ for(const t of content){
+  if(labels.includes(t)||/^(如果你|更多|收藏|点赞|说点什么|同时关注|地址[：:]|时间[：:]|我们整理了)/.test(t))continue
+  const last=prose.at(-1)
+  if(last&&!/[。！？；]$/.test(last)&&(/^[，。、]/.test(t)||/[，、的与和将向给地及了把或在]$/.test(last)||t.length<=5))prose[prose.length-1]+=t
+  else prose.push(t)
+ }
+ const notes=prose.filter(t=>t.length>=6).map((s,i)=>({s,v:/分组|得分|提示词|每人|每组|每队|组队|现场|大屏|道具|互动墙|投票|设计|观众|参与者/.test(s)?3:/参与|互动|邀请|活动|体验|利用|使用|主题|作品|生成/.test(s)?1:0,i})).sort((a,b)=>b.v-a.v||a.i-b.i).slice(0,labels.length>1?3:4).sort((a,b)=>a.i-b.i).map(o=>o.s)
+ let detail=labels.length>=2?'截图中的环节包括'+labels.slice(0,6).join('、')+'。':''
+ if(notes.length)detail+=(detail?'\n':'')+notes.map(s=>/[。！？；]$/.test(s)?s:s.replace(/[，、；]$/,'')+'。').join('').trim()
+ if(!detail)detail=content.slice(0,7).join(' ')
+ const use=['在开放日设置体验点，让来访者动手参与，再请他们留下一个想解决的问题。','围绕校园里的真实场景发起征集，邀请合作方和同学一起挑选值得展示的作品。','先由一组同学示范，再轮换角色，让新成员也能参与并认识队友。','让各组带着作品现场演示，请首次接触项目的同学独立体验，记录改进意见。']
+ if(/互动装置|互动墙|装置设计/.test(keywords))use[0]='在实验室开放日布置一面共创墙，请来访者用贴纸、连线或留言表达选择，现场展示不同人的答案。'
+ if(/找茬|猜提示词/.test(keywords))use[2]='选几张 AI 生成图，分组猜提示词、找错误，再由主持人揭晓生成过程。'
+ if(chosen[0]===1)use[group]='设置岗位体验任务，申请人和项目组双向选岗，活动后一周回访第一次协作情况。'
+ if(chosen[0]===4)use[group]='请合作方带来一个真实问题，与项目组约定试用范围、双方负责人和复盘时间。'
+ const record=['首次到场人数和完成体验的人数','合格申请人数与入组 30 天后的留存率','独立完成任务的人数与持续参与率','通过试用的作品数和后续修改记录','提供实际支持的合作方数与持续试用情况']
+ return {title,author:author.slice(0,50),url,text:detail.slice(0,440),use:use[group],record:record[chosen[0]],group,goals:chosen,certain:best>=.76&&title.length>=4&&Math.max(...values)>=3,keywords}
+}
+// Local recognition. Each edit session owns its job so slow results never replace a new draft.
+let scanEpoch=0,worker=null,shotCache=new Map(),serial=0,inFlight=false,autoValues={},edited=new Set(),archiveID='',autoBusy=false
+const scanBtn=$('#readshot'),scanMessage=$('#readnote'),scanView=$('#gotocase'),scanLink=$('#findnote')
+const attrs=['title','url','author','text','use','record']
+function noteSearch(title,author){
+ const query=title.replace(/[|丨｜!！：:「」『』，。#？?~]/g,' ').replace(/\s+/g,' ').trim().slice(0,36)
+ return 'https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent((query+' '+(author||'')).trim())+'&type=51'
+}
+function scanState(msg,loading=false){
+ scanMessage.textContent=msg;inFlight=loading;scanBtn.disabled=loading
+ scanBtn.hidden=!pics.length;scanBtn.textContent=loading?'识别中…':'重新识别'
+ $('#readprogress').hidden=!loading
+ all('#case-form button[type=submit]').forEach(b=>b.disabled=loading||autoBusy)
+ $('#post-search').disabled=loading
+}
+function stopScan(){
+ scanEpoch++;if(worker&&inFlight){worker.terminate();worker=null;shotCache.clear()}
+ scanState('');scanLink.hidden=true;scanView.hidden=true
+}
+function resetShot(c){
+ stopScan();edited=new Set();autoValues={};archiveID='';shotCache.clear()
+ if(c){attrs.forEach(k=>{if(c[k])edited.add(k)});edited.add('goals');edited.add('group')}
+ scanState(c?'可重新识别原图，已填写的内容会保留。':'截图在浏览器中识别，公开前请检查隐私信息。')
+}
+for(const k of [...attrs,'group'])$('#c'+k).addEventListener('input',()=>edited.add(k))
+$('#targets').addEventListener('change',()=>edited.add('goals'))
+function scanJS(blob,epoch,position){
+ return new Promise((resolve,reject)=>{
+  if(!worker)worker=new Worker('ocr/scan.js?v=4')
+  const id=++serial,w=worker
+  let to=setTimeout(()=>{if(w===worker){w.terminate();worker=null}reject(Error('加载超时，请重试。'))},160000)
+  w.onerror=()=>{clearTimeout(to);w.terminate();if(w===worker)worker=null;reject(Error('组件加载失败。'))}
+  w.onmessage=e=>{
+   if(e.data.id!==id||epoch!==scanEpoch)return
+   if(e.data.progress!==undefined){scanState('正在识别第 '+position+' 张截图 · '+e.data.progress+'%',true);return}
+   clearTimeout(to);w.onmessage=null;w.onerror=null
+   if(e.data.error){w.terminate();worker=null;reject(Error(e.data.error))}else resolve(e.data)
+  }
+  w.postMessage({id,blob})
+ })
+}
+async function readOne(src,epoch,i){
+ if(shotCache.has(src))return shotCache.get(src)
+ const blob=await fetch(src).then(r=>r.blob())
+ if(epoch!==scanEpoch)return
+ const item=await scanJS(blob,epoch,i)
+ if('BarcodeDetector' in window)try{
+  const qr=await new BarcodeDetector({formats:['qr_code']}).detect(blob)
+  item.code=qr.map(q=>q.rawValue).join('\n')
+ }catch{}
+ if(epoch===scanEpoch)shotCache.set(src,item)
+ return item
+}
+function matchOriginal(result){
+ const norm=t=>t.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
+ const target=norm(result.title)
+ const saved=[...shared,...temp].find(c=>c.id!==editID&&((result.url&&c.url===result.url)||(target.length>=5&&norm(c.title)===target&&(!result.author||!c.author||norm(c.author)===norm(result.author)))))
+ if(saved)return saved.id
+ const known=[/郎园.*AI/i,/kimi.*manner/i,/你的AI能让路人玩|练摊市集/i,/三百六十行.*AI路/i,/胡思乱造大会/,/PinkYeahLAB|北京AI线下活动来啦/i,/AI短电影CORE计划/i,/腾讯音乐首届高校AI/i,/理想工作的开放想象/,/零成本AI主题小游戏.*2026年会/i]
+ const n=known.findIndex(rx=>rx.test(result.title.replace(/\s/g,'')))
+ return n<0?'':'p'+n
+}
+function fillResults(result){
+ for(const key of attrs){
+  const field=$('#c'+key)
+  if(!edited.has(key)&&(!field.value||field.value===autoValues[key])){field.value=result[key];autoValues[key]=result[key]}
+ }
+ if(!edited.has('group'))$('#cgroup').value=result.group
+ if(!edited.has('goals'))all('#targets input').forEach((f,i)=>f.checked=result.goals.includes(i))
+ tips()
+}
+function updateJump(){
+ const input=$('#ctitle').value.trim(),url=extract($('#curl').value)
+ scanLink.hidden=!input&&!url
+ scanLink.href=url||noteSearch(input,$('#cauthor').value.trim())
+ scanLink.textContent=url?'打开识别到的原帖':'按标题在小红书查找'
+}
+for(const k of ['title','author','url'])$('#c'+k).addEventListener('input',updateJump)
+function currentForm(){
+ const prev=temp.find(x=>x.id===editID)
+ const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:prev?.created||Date.now(),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(x=>Number(x.value))}
+ for(const k of attrs)c[k]=$('#c'+k).value.trim()
+ c.url=extract(c.url)
+ return c
+}
+async function scanShots(force=false){
+ if(processing||!pics.length||!editor.open)return
+ stopScan()
+ const epoch=scanEpoch,inputs=[...pics]
+ if(force)shotCache.clear()
+ scanState('正在读取截图。首次需加载约 26 MB 的识别组件…',true)
+ let ans
+ try{
+  const pages=[]
+  for(let i=0;i<inputs.length;i++){
+   if(epoch!==scanEpoch)return
+   if(i)scanState('正在识别第 '+(i+1)+' 张截图…',true)
+   pages.push(await readOne(inputs[i],epoch,i+1))
+  }
+  if(epoch!==scanEpoch||!editor.open)return
+  ans=decodeShots(pages)
+ }catch(e){
+  if(epoch!==scanEpoch)return
+  console.warn('本机识别未完成',e.message)
+  scanState('识别未完成。可重试，或换用支持 WebAssembly 的新版浏览器。图片已保留。')
+  return
+ }
+ if(ans.problem){scanState(ans.problem);return}
+ const same=matchOriginal(ans)
+ fillResults(ans);updateJump()
+ const c=currentForm(),locationName=groups[c.group].querySelector('h2').textContent+' · '+c.goals.map(i=>'L'+(i+1)).join('、')
+ const suffix=c.url?'已生成原帖按钮。':'未读到原帖网址，已生成小红书搜索按钮。'
+ if(same&&!editID){
+  scanState('手册里已收录，未重复添加。'+suffix)
+  scanView.textContent='查看已收录案例';scanView.hidden=false
+  scanView.onclick=()=>{editor.close();jump(same)}
+  return
+ }
+ if(!ans.certain||!$('#auto-store').checked||!valid(c)||!!editID&&editID!==archiveID||!c.goals.length||($('#curl').value&&!c.url)){
+  scanState('建议归入'+locationName+'。'+suffix+'确认后保存。');return
+ }
+ autoBusy=true
+ try{
+  await db('put',c)
+  temp=temp.filter(x=>x.id!==c.id);temp.push(c);render()
+  if(epoch!==scanEpoch)return
+  editID=archiveID=c.id
+  changed=false
+  scanView.textContent='查看归档位置';scanView.hidden=false;scanView.onclick=()=>{if(changed){form.requestSubmit(form.querySelector('[value=local]'));return}editor.close();jump(c.id)}
+  scanState('已自动存到本机 · '+locationName+'。'+suffix)
+  $('#case-form button[value=local]').textContent='保存并查看'
+ }catch{scanState('已识别。浏览器存储不可用，请检查剩余空间或网站权限。')}
+ finally{autoBusy=false;all('#case-form button[type=submit]').forEach(b=>b.disabled=inFlight)}
+}
+scanBtn.onclick=()=>scanShots(true)
+editor.addEventListener('close',()=>{stopScan();shotCache.clear()})
+function photoChange(){
+ if(!pics.length){stopScan();if(!editID){for(const key of attrs)if(!edited.has(key))$('#c'+key).value='';if(!edited.has('goals'))all('#targets input').forEach(b=>b.checked=false);autoValues={};tips()}scanState('请添加原帖截图。');return}
+ scanShots()
+}
 function previews(){
  $('#thumbs').replaceChildren()
- pics.forEach((src,i)=>{const box=el('div'),row=el('div');row.append(i?button('设封面',()=>{pics.unshift(...pics.splice(i,1));changed=true;previews()},''):el('span','','封面'),button('移除',()=>{pics.splice(i,1);changed=true;previews()},''));box.append(photo(src,'截图 '+(i+1)),row);$('#thumbs').append(box)})
+ pics.forEach((src,i)=>{const box=el('div'),row=el('div');row.append(i?button('设封面',()=>{pics.unshift(...pics.splice(i,1));changed=true;previews();photoChange()},''):el('span','','封面'),button('移除',()=>{pics.splice(i,1);changed=true;previews();photoChange()},''));box.append(photo(src,'截图 '+(i+1)),row);$('#thumbs').append(box)})
  $('#shot-tip').textContent=pics.length?'已选择 '+pics.length+' 张图片':''
 }
 function openEditor(c){
@@ -84,7 +303,7 @@ function openEditor(c){
  for(const k of ['title','url','author','text','use','record'])$('#c'+k).value=c?.[k]||''
  $('#cgroup').value=String(c?.group??(groups.findIndex(g=>g.getBoundingClientRect().top<=80&&g.getBoundingClientRect().bottom>80)+1||1)-1)
  all('#targets input').forEach((box,i)=>box.checked=c?c.goals.includes(i):false)
- tips();previews();editor.showModal();editor.scrollTop=0
+ resetShot(c);form.querySelector('[value=local]').textContent='保存到本机';tips();previews();editor.showModal();editor.scrollTop=0
 }
 $('#add-case').onclick=()=>openEditor()
 form.oninput=()=>{changed=true;fail('')}
@@ -93,9 +312,9 @@ for(const d of [editor,release,viewer]){
  d.oncancel=e=>{if(d===editor){e.preventDefault();d.querySelector('.close').click()}}
 }
 async function addPictures(files){
- if(processing)return
+ if(processing||autoBusy)return
  if(!editor.open)openEditor()
- fail('');processing=true
+ const previousCount=pics.length;fail('');processing=true
  try{
  for(const f of files){
  if(pics.length>=6)throw Error('每个案例最多添加 6 张截图。')
@@ -109,7 +328,7 @@ async function addPictures(files){
  if(uri.length+pics.reduce((n,s)=>n+s.length,0)>12000000)throw Error('截图合计过大，请分成两条案例。')
  pics.push(uri);changed=true
  }
- }catch(e){fail(e.name==='Error'?e.message:'无法读取图片，请换一张 PNG 或 JPG 截图。')}finally{processing=false;previews();$('#shot').value=''}
+ }catch(e){fail(e.name==='Error'?e.message:'无法读取图片，请换一张 PNG 或 JPG 截图。')}finally{processing=false;previews();$('#shot').value='';if(pics.length>previousCount)photoChange()}
 }
 $('#shot').onchange=e=>addPictures([...e.target.files])
 $('#drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#shot').click()}}
@@ -119,7 +338,7 @@ document.addEventListener('dragleave',()=>$('#drop').classList.remove('over'))
 document.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();$('#drop').classList.remove('over');if(!release.open&&!viewer.open&&!dlg.open)addPictures([...e.dataTransfer.files])}})
 form.onsubmit=async e=>{
  e.preventDefault()
- if(processing)return fail('请等图片处理完成。')
+ if(processing||inFlight||autoBusy)return fail('请等图片识别完成。')
  if(!pics.length)return fail('请先添加一张案例截图。')
  const prev=temp.find(x=>x.id===editID)
  const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:prev?.created||Date.now(),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(box=>Number(box.value))}
@@ -308,7 +527,7 @@ $('#post-search').onclick=()=>{
  hadDraft=changed||!!editID;editor.close();discover()
 }
 const oldAdd=$('#add-case').onclick
-$('#add-case').onclick=()=>{if(hadDraft){hadDraft=false;editor.showModal()}else oldAdd()}
+$('#add-case').onclick=()=>{if(hadDraft){hadDraft=false;editor.showModal();if(pics.length)scanShots()}else oldAdd()}
 const wanted=new URLSearchParams(location.search).get('posts')
 if(/^[0-4]$/.test(wanted||'')){discover(Number(wanted)-1,true)}
 else try{

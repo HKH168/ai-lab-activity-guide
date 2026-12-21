@@ -40,3 +40,15 @@ body:has(dialog[open]){overflow:hidden}button:disabled{opacity:.6;cursor:wait}
 #posts button:disabled{opacity:.65}#post-hide{min-width:34px}#post-body[hidden],#posts[hidden],#post-more[hidden]{display:none}
 @media(max-width:740px){.auto-start{margin:10px 14px 0;padding:12px;gap:8px}.auto-start small{font-size:12px}.auto-start b{font-size:15px}#post-list{grid-template-columns:1fr}#post-tabs{gap:0 14px}#posts button,.post-end{font-size:14px}.post-end{gap:8px 12px}#posts #post-more{padding:5px 8px}#postTitle{font-size:21px}.posts-head{gap:10px}}
 @media print{#posts,.auto-start{display:none!important}}
+
+.recognize{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#eaf6f0;padding:14px 18px;margin:14px 24px 0;border-radius:9px}
+.recognize b,.recognize small{display:block}.recognize label{display:flex;align-items:center;gap:5px;font-size:14px;color:#174f47;flex:none;cursor:pointer}
+.recognize input{width:17px;height:17px;accent-color:#00695e}
+.scanbox{font-size:14px;line-height:1.65;color:#2b524d;padding-top:8px;overflow-wrap:anywhere}
+.scanbox progress{width:100%;height:6px;accent-color:#00735e}
+.scanbox a,.scanbox button{font-size:14px;text-decoration:underline;padding:7px 0;margin-right:13px;text-underline-offset:3px}
+.scanbox #gotocase{color:#00695e;font-weight:bold}
+.scanbox [hidden]{display:none!important}#case-form .auto-start{background:transparent;margin:8px 0;padding:8px 0 0;border-top:1px solid #dde5e1;display:block}
+#case-form .auto-start button{color:#48655f;font-size:13px;border:none;padding:5px 0;background:none;text-decoration:underline}
+#case-form .auto-start div{display:none}
+@media(max-width:740px){.recognize{margin:10px 14px 0;padding:10px;display:block}.recognize label{margin-top:5px}.recognize small{font-size:13px}.scanbox{padding-top:0}.auto-start{margin:3px 0}#thumbs{margin:7px 0}}

@@ -13,8 +13,7 @@ async function init(){
   if(!response.ok)throw Error('无法加载 '+f)
   return response.arrayBuffer()
  }
- const [det,rec,keys,wasm]=await Promise.all(['det.onnx','rec.onnx','keys.txt','ort-wasm-simd.wasm'].map(load))
- ort.env.wasm.wasmBinary=wasm
+ const [det,rec,keys]=await Promise.all(['det.onnx','rec.onnx','keys.txt'].map(load))
  const D=await ort.InferenceSession.create(det,opt)
  const R=await ort.InferenceSession.create(rec,opt)
  return {D,R,chars:['',...new TextDecoder().decode(keys).replace(/\r/g,'').split('\n'),' ']}
