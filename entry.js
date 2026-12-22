@@ -10,6 +10,41 @@ function link(text,href,cls=''){const a=el('a',cls,text);a.href=href;return a}
 function button(text,fn,cls='local-action'){const b=el('button',cls,text);b.type='button';b.onclick=fn;return b}
 function notify(txt){const n=$('#feedback');n.textContent=txt;n.hidden=false;clearTimeout(toastId);toastId=setTimeout(()=>n.hidden=true,4200)}
 function fail(msg){$('.error').textContent=msg}
+// Keep contact details separate from every public case and download.
+const profileKey='ai-guide-profile-v1',mail=$('#qq-mail'),nickname=$('#nickname'),hint=$('#profile-hint')
+function safeName(name){
+ return typeof name==='string'&&name.trim().length<=24&&!/[@＠\r\n]/.test(name)?name.trim():''
+}
+function profileHint(text,invalid=false){
+ hint.textContent=text;hint.classList.toggle('invalid',invalid)
+}
+try{
+ const saved=JSON.parse(localStorage.getItem(profileKey)||'{}')
+ mail.value=saved.email||'';nickname.value=safeName(saved.name)
+}catch{}
+$('#profile').oninput=()=>profileHint('保存后本机会记住这些信息。发布时只显示用户名。')
+$('#profile').onsubmit=e=>{
+ e.preventDefault()
+ let email=mail.value.trim().toLowerCase()
+ if(/^\d{5,12}$/.test(email))email+='@qq.com'
+ if(email&&!/^[a-z0-9][a-z0-9._-]*@qq\.com$/.test(email)){
+  profileHint('请输入 QQ 邮箱，例如 123456@qq.com。',true);mail.focus();return
+ }
+ const name=safeName(nickname.value)
+ if(!name){profileHint('请填写用于署名的用户名，请勿使用邮箱。',true);nickname.focus();return}
+ mail.value=email;nickname.value=name
+ try{
+  localStorage.setItem(profileKey,JSON.stringify({email,name}))
+  profileHint('已保存到本机。新案例将署名「'+name+'」，邮箱不会公开。')
+ }catch{profileHint('当前无法保存到本机，本页仍可使用此用户名。',true)}
+}
+$('#forget').onclick=()=>{
+ try{localStorage.removeItem(profileKey)}catch{profileHint('无法清除本机信息，请检查浏览器设置。',true);return}
+ mail.value='';nickname.value='';profileHint('已清除本机信息，已有案例的署名保留。')
+}
+function contributor(previous){
+ return safeName(previous?.addedBy)||safeName(nickname.value)
+}
 function extract(s){
  const m=s.trim().match(/https?:\/\/[^\s<>"'，。！？、；【】《》]+/i)
  if(!m)return ''
@@ -40,7 +75,9 @@ function display(c,local){
  const article=el('article','entry added');article.id=id
  const fig=el('figure'),z=button('',()=>view(c),'zoom')
  z.setAttribute('aria-label','放大'+c.title);z.append(photo(c.images[0],c.title))
- fig.append(z,el('figcaption','',c.images.length+' 张图片，点击放大'))
+ const caption=el('figcaption','',c.images.length===1?'点击放大封面':c.images.length+' 张图片，点击放大')
+ caption.append(el('span','credit','添加人：'+(safeName(c.addedBy)||'未署名')))
+ fig.append(z,caption)
  const panel=el('div'),h=el('h3','',c.title)
  if(local)h.append(el('span','local-note','仅本机'))
  panel.append(h)
@@ -237,7 +274,7 @@ function updateJump(){
 for(const k of ['title','author','url'])$('#c'+k).addEventListener('input',updateJump)
 function currentForm(){
  const prev=temp.find(x=>x.id===editID)
- const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:prev?.created||Date.now(),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(x=>Number(x.value))}
+ const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:prev?.created||Date.now(),addedBy:contributor(prev),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(x=>Number(x.value))}
  for(const k of attrs)c[k]=$('#c'+k).value.trim()
  c.url=extract(c.url)
  return c
@@ -303,6 +340,7 @@ function previews(){
 }
 function openEditor(c){
  form.reset();fail('');editID=c?.id||'';pics=c?[...c.images]:[];changed=false
+ $('#credit-preview').textContent='添加人：'+(contributor(c)||'未署名')+'。'
  $('#ed-title').textContent=c?'编辑本机案例':'添加案例'
  for(const k of ['title','url','author','text','use','record'])$('#c'+k).value=c?.[k]||''
  $('#cgroup').value=String(c?.group??(groups.findIndex(g=>g.getBoundingClientRect().top<=80&&g.getBoundingClientRect().bottom>80)+1||1)-1)
@@ -357,7 +395,7 @@ form.onsubmit=async e=>{
  }
  if(!pics.length)return fail('请先添加一张案例截图。')
  const prev=temp.find(x=>x.id===editID)
- const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:prev?.created||Date.now(),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(box=>Number(box.value))}
+ const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:prev?.created||Date.now(),addedBy:contributor(prev),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(box=>Number(box.value))}
  for(const k of ['title','url','author','text','use','record'])c[k]=$('#c'+k).value.trim()
  if(c.url&&!extract(c.url))return fail('请填写有效网址，或者留空自动生成搜索链接。')
  c.url=extract(c.url);c.title=c.title||c.text.split('\n')[0].slice(0,35)||groups[c.group].querySelector('h2').textContent+' · '+new Date().toLocaleDateString('zh-CN')
@@ -498,7 +536,7 @@ function resultCover(p){
  return canvas.toDataURL('image/jpeg',.86)
 }
 async function saveFound(p){
- const c={id:'case-'+crypto.randomUUID().replaceAll('-',''),created:Date.now(),images:[resultCover(p)],group:p.group,goals:[[0],[0,4],[1,2],[3]][p.group],title:p.title,author:p.source,url:p.url,text:p.summary,record:'',use:''}
+ const c={id:'case-'+crypto.randomUUID().replaceAll('-',''),created:Date.now(),addedBy:contributor(),images:[resultCover(p)],group:p.group,goals:[[0],[0,4],[1,2],[3]][p.group],title:p.title,author:p.source,url:p.url,text:p.summary,record:'',use:''}
  if(!valid(c))throw Error('Invalid case')
  await db('put',c);temp.push(c);render();jump(c.id);notify('已加入本机案例，标题、来源和原文链接已填好。')
 }

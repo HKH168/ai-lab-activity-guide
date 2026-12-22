@@ -52,3 +52,17 @@ body:has(dialog[open]){overflow:hidden}button:disabled{opacity:.6;cursor:wait}
 #case-form .auto-start button{color:#48655f;font-size:13px;border:none;padding:5px 0;background:none;text-decoration:underline}
 #case-form .auto-start div{display:none}
 @media(max-width:740px){.recognize{margin:10px 14px 0;padding:10px;display:block}.recognize label{margin-top:5px}.recognize small{font-size:13px}.scanbox{padding-top:0}.auto-start{margin:3px 0}#thumbs{margin:7px 0}}
+
+#profile{display:grid;grid-template-columns:minmax(180px,1fr) minmax(180px,1fr) auto;align-items:end;gap:7px 18px;max-width:850px;margin:22px 0 0;padding-top:15px;border-top:1px solid #dce6e3}
+#profile label{font-size:14px;font-weight:600;min-width:0}
+#profile input{display:block;background:#fff;width:100%;min-width:0;border:1px solid #adc6bf;border-radius:6px;height:41px;margin:4px 0 0;padding:8px 10px;line-height:1.4;font-family:inherit;font-size:16px;font-weight:400;color:#192e33}
+#profile input:focus{outline:2px solid #00695e;outline-offset:1px}
+#profile .profile-buttons{display:flex;align-items:center;gap:13px}
+#profile button{height:41px;font-size:14px}
+#forget{font-family:inherit;background:white;border:0;color:#526b68;cursor:pointer;padding:0 4px}
+#forget:hover{text-decoration:underline}
+#profile-hint{grid-column:1/-1;font-size:13px;color:#546b69}
+#profile-hint.invalid{color:#ad3629}
+@media(max-width:740px){#profile{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}#profile .profile-buttons{grid-column:1/-1}#profile input{padding:7px}}
+@media(max-width:480px){#profile{grid-template-columns:1fr}}
+@media print{#profile{display:none}}
