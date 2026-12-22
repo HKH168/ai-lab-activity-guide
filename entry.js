@@ -148,18 +148,45 @@ async function login(e){
    cases.push(...await readCases(key,id,extra))
    await records(o=>{if(!existing)o.add(profile);for(const r of extra)o.add(r)},'readwrite')
   }
+  let remembered=false
+  if($('#remember').checked){
+   try{
+    await records(o=>o.put({id:sessionId,account:id,key}),'readwrite')
+    remembered=true
+   }catch{notify('此浏览器未能保持登录，下次打开时请再登录一次。')}
+  }else await clearSession()
+  sessionChannel?.postMessage('changed')
+  await enterGuide({id,key,email,identity,cases},false,remembered)
+ }catch(err){msg.textContent='无法读取或保存账号，请检查浏览器存储权限、可用空间或备份文件。'}
+ finally{controls.forEach(n=>n.disabled=false)}
+}
+// The non-exportable key is stored outside all profile and backup ranges.
+const sessionId='@guide-session-v1'
+const sessionChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('activity-guide-session-v1'):null
+let persistent=false
+function clearSession(){return records(o=>o.delete(sessionId),'readwrite')}
+async function enterGuide({id,key,email,identity,cases},resuming,remembered){
+  persistent=remembered
   user={id,key,email,name:identity.name};temp=cases;restoreData=null
   pass.value='';mail.value='';nick.value=''
-  try{await migrate()}catch{notify('旧版案例转入未完成，重新登录可重试。')}
-  gate.hidden=true;$('#top').hidden=false
+  if(!resuming)try{await migrate()}catch{notify('旧版案例转入未完成，重新登录可重试。')}
+  $('#starting').hidden=true;gate.hidden=true;$('#top').hidden=false
   render();restoreSearch()
   const anchor=location.hash.slice(1)
   if(anchor)jump(anchor)
   else window.scrollTo({top:0,behavior:'instant'})
   loadShared().then(()=>{render();if(anchor.startsWith('case-')&&location.hash==='#'+anchor)jump(anchor)}).catch(()=>notify('公开案例暂时未加载，个人案例已保留。'))
   if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{})
- }catch(err){msg.textContent='无法读取或保存账号，请检查浏览器存储权限、可用空间或备份文件。'}
- finally{controls.forEach(n=>n.disabled=false)}
+}
+async function resume(saved){
+ const {account:id,key}=saved
+ if(!id||key?.extractable!==false)throw Error('Session unavailable')
+ const profile=await records(o=>o.get(id))
+ const identity=await unlock(key,profile)
+ if(!safeName(identity.name)||!identity.email)throw Error('Invalid profile')
+ const cases=await readCases(key,id,await records(o=>o.getAll(range(id))))
+ if((await records(o=>o.get(sessionId)))?.account!==id)throw Error('Account changed')
+ await enterGuide({id,key,email:identity.email,identity,cases},true,true)
 }
 $('#login').onsubmit=login
 function showMine(){
@@ -179,10 +206,31 @@ function showMine(){
 $('#mine').onclick=showMine
 $('#back-guide').onclick=()=>personal.close()
 $('#mine-add').onclick=()=>{personal.close();$('#add-case').click()}
-$('#logout').onclick=()=>{
- user=null;temp=[];personal.close();$('#top').hidden=true
- history.replaceState(null,'',location.pathname);location.reload()
+function resetPage(){
+ user=null;temp=[];$('#top').hidden=true
+ all('dialog[open]').forEach(d=>d.close())
+ history.replaceState(null,'',location.pathname+location.search)
+ location.reload()
 }
+$('#logout').onclick=async()=>{
+ try{await clearSession()}
+ catch{$('#backup-info').textContent='未能退出，请检查浏览器存储权限后重试。';return}
+ sessionChannel?.postMessage('logout')
+ resetPage()
+}
+async function checkSession(){
+ if(!user||!persistent)return
+ try{
+  const saved=await records(o=>o.get(sessionId))
+  if(user&&saved?.account!==user.id)resetPage()
+ }catch{resetPage()}
+}
+if(sessionChannel)sessionChannel.onmessage=e=>{
+ if(e.data==='logout'&&user)resetPage()
+ else checkSession()
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)checkSession()})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkSession()})
 $('#backup').onclick=async()=>{
  const b=$('#backup'),hint=$('#backup-info')
  b.disabled=true
@@ -727,13 +775,24 @@ else try{
  if(state&&Array.isArray(state.matches)){matches=state.matches.filter(siteOK);providers=state.providers;timeLabel=state.timeLabel;topic=Number.isInteger(state.topic)&&state.topic>=-1&&state.topic<4?state.topic:-1;showPosts(false);if(state.folded)$('#post-hide').click()}
 }catch{}
 }
-$('#enter').disabled=true
-records(o=>o.count()).then(total=>{
- mode(total===0)
- if(!total){
-  const old=oldProfile()
-  mail.value=normalize(old.email);nick.value=safeName(old.name)
- }
- $('#enter').disabled=false
-}).catch(()=>{msg.textContent='请允许此站点使用浏览器存储，再刷新页面。'})
+async function startGuide(){
+ $('#enter').disabled=true
+ try{
+  const saved=await records(o=>o.get(sessionId))
+  if(saved){
+   try{await resume(saved);return}
+   catch{await clearSession()}
+  }
+  const total=await records(o=>o.count())
+  mode(total===0)
+  if(saved)msg.textContent='自动登录未完成，请重新登录。'
+  if(!total){
+   const old=oldProfile()
+   mail.value=normalize(old.email);nick.value=safeName(old.name)
+  }
+  $('#enter').disabled=false
+ }catch{msg.textContent='请允许此站点使用浏览器存储，再刷新页面。'}
+ $('#starting').hidden=true;gate.hidden=false
+}
+startGuide()
 })()
