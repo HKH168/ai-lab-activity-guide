@@ -305,6 +305,168 @@ function saveWordFile(d){
  a.download=d.name;document.body.append(a);a.click();a.remove()
  setTimeout(()=>URL.revokeObjectURL(linkURL),60000)
 }
+
+// Read the saved document locally. Never insert Word markup, links or external images into the page.
+const wordView=$('#preview-word'),paper=$('#preview-paper')
+let zipReady,viewVersion=0,viewUrls=[]
+function getZipReader(){
+ if(window.JSZip)return Promise.resolve(window.JSZip)
+ if(!zipReady)zipReady=new Promise((resolve,reject)=>{
+  const script=el('script')
+  script.src='jszip.min.js'
+  script.onload=()=>window.JSZip?resolve(window.JSZip):reject()
+  script.onerror=()=>reject()
+  document.head.append(script)
+ }).catch(()=>{zipReady=null;throw Error('预览组件加载失败，请检查网络后重试。')})
+ return zipReady
+}
+function clearPaper(){
+ viewVersion++
+ paper.replaceChildren()
+ paper.scrollTop=0
+ viewUrls.forEach(url=>URL.revokeObjectURL(url))
+ viewUrls=[]
+}
+wordView.onclose=()=>{
+ clearPaper()
+ for(const key of ['title','date','count'])$('#preview-'+key).textContent=''
+ for(const key of ['prev','next','download'])$('#preview-'+key).onclick=null
+}
+$('#preview-close').onclick=()=>wordView.close()
+async function showProposal(docs,i){
+ const d=docs[i]
+ if(!d)return
+ clearPaper()
+ const version=viewVersion,prev=$('#preview-prev'),next=$('#preview-next')
+ $('#preview-title').textContent=d.title
+ $('#preview-date').textContent=new Date(d.created).toLocaleString('zh-CN')+(d.imported?' 导入':' 生成')
+ $('#preview-count').textContent=`${i+1} / ${docs.length}`
+ prev.disabled=i===0
+ next.disabled=i===docs.length-1
+ prev.onclick=()=>showProposal(docs,i-1)
+ next.onclick=()=>showProposal(docs,i+1)
+ $('#preview-download').onclick=()=>saveWordFile(d)
+ paper.textContent='正在打开草案…'
+ if(!wordView.open)wordView.showModal()
+ try{
+  const reader=await getZipReader()
+  if(version!==viewVersion)return
+  const zip=await reader.loadAsync(decode(d.file))
+  if(version!==viewVersion)return
+  const content=await renderProposal(zip,version)
+  if(version===viewVersion)paper.replaceChildren(content)
+ }catch(err){
+  if(version===viewVersion)paper.textContent=err?.message?.startsWith('预览组件')?err.message:'这份文件暂时无法预览，请下载 Word 查看。'
+ }
+}
+async function renderProposal(zip,version){
+ const attr=(node,key='val')=>node&&Array.from(node.attributes).find(a=>a.localName===key)?.value
+ const child=(node,key)=>node&&Array.from(node.children).find(c=>c.localName===key)
+ const first=(node,key)=>node.getElementsByTagNameNS('*',key)[0]
+ // Bound inflated bytes even if an imported file reports an incorrect size.
+ function readPart(file,limit){
+  return new Promise((resolve,reject)=>{
+   if(!file||file._data.uncompressedSize>limit)return reject(Error())
+   const stream=file.internalStream('uint8array'),chunks=[]
+   let total=0
+   stream.on('data',bytes=>{
+    total+=bytes.length
+    if(total>limit||version!==viewVersion){stream.pause();reject(Error());return}
+    chunks.push(bytes)
+   }).on('error',reject).on('end',()=>resolve(new Blob(chunks))).resume()
+  })
+ }
+ async function xml(path){
+  const file=zip.file(path)
+  const text=await (await readPart(file,8*1024*1024)).text()
+  if(version!==viewVersion||/<!DOCTYPE/i.test(text))throw Error()
+  const doc=new DOMParser().parseFromString(text,'application/xml')
+  if(first(doc,'parsererror'))throw Error()
+  return doc
+ }
+ const doc=await xml('word/document.xml'),body=first(doc,'body')
+ if(!body)throw Error()
+ const fragment=document.createDocumentFragment(),pictures=[]
+ let count=0
+ function draw(parent,node,depth=0){
+  if(depth>60||++count>60000)throw Error()
+  const type=node.localName
+  let out=parent
+  switch(type){
+   case 'p':{
+    const style=attr(child(child(node,'pPr'),'pStyle'))||''
+    out=el('div','pv-line'+(/^title$/i.test(style)?' pv-title':/^(heading|标题)/i.test(style)?' pv-heading':''))
+    break
+   }
+   case 'r':{
+    const bold=child(child(node,'rPr'),'b')
+    if(bold&&!['0','false','off'].includes(attr(bold)))out=el('strong')
+    break
+   }
+   case 'tbl':{
+    const wrap=el('div','pv-table')
+    parent.append(wrap)
+    parent=wrap
+    out=el('table')
+    break
+   }
+   case 'tr':out=el('tr');break
+   case 'tc':
+    out=el('td')
+    out.colSpan=Math.min(32,Number(attr(child(child(node,'tcPr'),'gridSpan')))||1)
+    break
+   case 't':parent.append(node.textContent);return
+   case 'tab':parent.append('\t');return
+   case 'br':case 'cr':parent.append(el('br'));return
+   case 'drawing':case 'pict':{
+    const id=attr(first(node,'blip'),'embed')||attr(first(node,'imagedata'),'id')
+    const holder=el('span','','［图片］')
+    parent.append(holder)
+    if(id)pictures.push({id,holder})
+    return
+   }
+   case 'body':case 'hyperlink':case 'sdt':case 'sdtContent':case 'ins':case 'smartTag':
+   case 'customXml':case 'moveTo':case 'AlternateContent':case 'Choice':break
+   default:return
+  }
+  if(out!==parent)parent.append(out)
+  for(const c of node.children)draw(out,c,depth+1)
+ }
+ draw(fragment,body)
+ if(!fragment.textContent.trim())throw Error()
+ if(pictures.length){
+  const rels=await xml('word/_rels/document.xml.rels').catch(()=>null)
+  const paths=new Map()
+  if(rels)for(const r of rels.documentElement.children){
+   const path=attr(r,'Target')||''
+   if(attr(r,'TargetMode')!=='External'&&/^media\/[^/\\]+\.(png|jpe?g|gif|webp)$/i.test(path))paths.set(attr(r,'Id'),'word/'+path)
+  }
+  let remaining=16*1024*1024
+  const loaded=new Map()
+  for(const {id,holder} of pictures.slice(0,60)){
+   if(version!==viewVersion)throw Error()
+   const path=paths.get(id)
+   if(!path)continue
+   if(!loaded.has(path)){
+    const file=zip.file(path)
+    if(!file||file._data.uncompressedSize>remaining)continue
+    const bytes=await readPart(file,remaining).catch(()=>null)
+    if(!bytes||version!==viewVersion)continue
+    remaining-=bytes.size
+    const mime='image/'+path.split('.').pop().toLowerCase().replace(/^jpg$/,'jpeg')
+    const url=URL.createObjectURL(new Blob([bytes],{type:mime}))
+    loaded.set(path,url)
+    viewUrls.push(url)
+   }
+   const img=el('img')
+   img.alt='草案插图'
+   img.src=loaded.get(path)
+   holder.replaceWith(img)
+  }
+ }
+ return fragment
+}
+
 let listVersion=0
 async function loadWords(){
  const version=++listVersion,account=user,box=$('#word-list'),note=$('#word-count')
@@ -335,7 +497,10 @@ async function loadWords(){
    },'word-delete')
    dl.setAttribute('aria-label','下载 Word '+d.title)
    del.setAttribute('aria-label','删除草案 '+d.title)
-   acts.append(dl,del);row.append(main,acts);box.append(row)
+   const preview=button('预览',()=>showProposal(docs,docs.indexOf(d)),'word-preview')
+   preview.setAttribute('aria-label','预览 '+d.title)
+   preview.setAttribute('aria-haspopup','dialog')
+   acts.append(preview,dl,del);row.append(main,acts);box.append(row)
   }
  }catch{note.textContent='未能读取草案，请重试。'}
 }
