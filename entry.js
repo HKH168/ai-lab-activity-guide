@@ -791,11 +791,11 @@ function renderPosts(){
  const results=collect(),count=results.length,liveCount=results.filter(p=>p.live).length
  pg=Math.min(pg,Math.max(0,Math.ceil(count/feedSize)-1))
  const first=pg*feedSize,shown=results.slice(first,first+feedSize)
- info.textContent=(scanning?'正在联网搜索，先展示可用内容。':providers?'搜索于 '+timeLabel+'。':'网络来源暂不可用，显示已整理的参考帖。')+' 联网 '+liveCount+' 条，精选 '+(count-liveCount)+' 条。'
+ info.textContent=(scanning?'正在联网搜索，先展示可用内容。':providers?'搜索于 '+timeLabel+'。':timeLabel?'网络来源暂不可用，显示已整理的参考帖。':'可按玩法筛选，或点击「联网搜索」查找更多帖子。')+(liveCount?' 联网 '+liveCount+' 条，':' ')+'精选 '+(count-liveCount)+' 条。'
  $('#post-xhs').href='https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent(queries[topic]||'校园 AI 活动 创意玩法')+'&type=51'
  all('#post-tabs button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===topic+1)))
  $('#post-more').hidden=count<=feedSize;$('#post-more').textContent=first+feedSize>=count?'回到首批':'再看一批'
- $('#post-reload').disabled=scanning;$('#post-reload').textContent=scanning?'搜索中…':'重新搜索'
+ $('#post-reload').disabled=scanning;$('#post-reload').textContent=scanning?'搜索中…':timeLabel?'重新搜索':'联网搜索'
  list.replaceChildren()
  for(const p of shown){
  const row=el('div','post-row'),by=el('div','post-by'),title=link(p.title,p.url)
@@ -832,7 +832,7 @@ async function saveFound(p){
  await db('put',c);temp.push(c);render();jump(c.id);notify('已加入本机案例，标题、来源和原文链接已填好。')
 }
 function showPosts(scroll=true){
- panel.hidden=false;$('#post-body').hidden=false;$('#post-hide').textContent='收起';$('#post-hide').setAttribute('aria-expanded','true')
+ panel.hidden=false;setPostsFolded(false)
  renderPosts()
  if(scroll)panel.scrollIntoView({block:'start',behavior:'instant'})
 }
@@ -853,13 +853,26 @@ async function discover(filter=-1,scroll=true){
  matches=found
  timeLabel=new Date().toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
  scanning=false;renderPosts()
- try{localStorage.setItem(cacheKey,JSON.stringify({matches,timeLabel,providers,topic,folded:$('#post-body').hidden}))}catch{}
+ try{localStorage.setItem(cacheKey,JSON.stringify({matches,timeLabel,providers,topic}))}catch{}
 }
 ;['全部',...topicNames].forEach((title,i)=>$('#post-tabs').append(button(title,()=>{topic=i-1;pg=0;renderPosts()},'')))
+function isFolded(key){
+ try{return localStorage.getItem('guide-fold-'+key)==='1'}catch{return false}
+}
+function saveFold(key,folded){
+ try{localStorage.setItem('guide-fold-'+key,folded?'1':'0')}catch{}
+}
+const downloads=$('#downloads')
+downloads.open=!isFolded('downloads')
+downloads.addEventListener('toggle',()=>saveFold('downloads',!downloads.open))
+function setPostsFolded(folded){
+ $('#post-body').hidden=folded
+ $('#post-hide').textContent=folded?'展开':'收起'
+ $('#post-hide').setAttribute('aria-expanded',String(!folded))
+}
 $('#post-hide').onclick=()=>{
- const folded=$('#post-body').hidden=!$('#post-body').hidden
- $('#post-hide').textContent=folded?'展开':'收起';$('#post-hide').setAttribute('aria-expanded',String(!folded))
- try{let o=JSON.parse(localStorage.getItem(cacheKey));if(o){o.folded=folded;localStorage.setItem(cacheKey,JSON.stringify(o))}}catch{}
+ setPostsFolded(!$('#post-body').hidden)
+ saveFold('posts',$('#post-body').hidden)
 }
 $('#post-reload').onclick=()=>discover(topic)
 $('#post-more').onclick=()=>{pg=(pg+1)%Math.ceil(collect().length/feedSize);showPosts()}
@@ -874,12 +887,19 @@ $('#post-search').onclick=()=>{
 const oldAdd=$('#add-case').onclick
 $('#add-case').onclick=()=>{if(hadDraft){hadDraft=false;editor.showModal();if(pics.length)scanShots()}else oldAdd()}
 function restoreSearch(){
-const wanted=new URLSearchParams(location.search).get('posts')
-if(/^[0-4]$/.test(wanted||'')){discover(Number(wanted)-1,true)}
-else try{
- const state=JSON.parse(localStorage.getItem(cacheKey))
- if(state&&Array.isArray(state.matches)){matches=state.matches.filter(siteOK);providers=state.providers;timeLabel=state.timeLabel;topic=Number.isInteger(state.topic)&&state.topic>=-1&&state.topic<4?state.topic:-1;showPosts(false);if(state.folded)$('#post-hide').click()}
-}catch{}
+ const wanted=new URLSearchParams(location.search).get('posts')
+ if(/^[0-4]$/.test(wanted||'')){discover(Number(wanted)-1,true);return}
+ try{
+  const state=JSON.parse(localStorage.getItem(cacheKey))
+  if(Array.isArray(state?.matches)){
+   matches=state.matches.filter(p=>siteOK(p)&&typeof p.date==='string')
+   providers=state.providers;timeLabel=state.timeLabel||''
+   topic=Number.isInteger(state.topic)&&state.topic>=-1&&state.topic<4?state.topic:-1
+  }
+ }catch{}
+ // Fresh visitors and browsers without a search cache still see curated links.
+ showPosts(false)
+ if(location.hash!=='#posts')setPostsFolded(isFolded('posts'))
 }
 async function startGuide(){
  $('#enter').disabled=true
