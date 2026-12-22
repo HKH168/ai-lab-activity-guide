@@ -196,9 +196,11 @@ form.onsubmit=async e=>{
   const blob=await word(plan)
   const href=URL.createObjectURL(blob),a=document.createElement('a')
   a.download='WeaveLab-'+plan.title.replace(/[\\/:*?"<>|]/g,'')+'-活动草案.docx'
+  let stored=false
+  try{await window.saveActivityWord(blob,a.download,plan);stored=true}catch(err){console.warn('草案未归档',err)}
   a.href=href;document.body.append(a);a.click();a.remove()
   setTimeout(()=>URL.revokeObjectURL(href),60000)
-  feedback.textContent='草案已生成，请查看下载列表。'
+  feedback.textContent=stored?'已保存至「我的 → 我的 Word 草案」，可随时下载。':'已发起下载，但未归档。请检查本机空间后导入文件。'
  }catch(err){console.error(err);wordLib=null;feedback.textContent='生成失败，请检查网络后重试。'}
  finally{btn.disabled=false}
 }

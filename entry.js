@@ -146,7 +146,17 @@ async function login(e){
   if(backup||creating){
    const extra=backup?backup.rows.filter(r=>!rows.some(s=>s.id===r.id)):[]
    cases.push(...await readCases(key,id,extra))
-   await records(o=>{if(!existing)o.add(profile);for(const r of extra)o.add(r)},'readwrite')
+   const newWords=[]
+   if(backup?.drafts){
+    if(!Array.isArray(backup.drafts))throw Error('备份格式不正确')
+    const seen=new Set((await getDrafts(id)).map(r=>r.id))
+    for(const r of backup.drafts){
+     if(seen.has(r.id))continue
+     await readDraft(r,id,key)
+     seen.add(r.id);newWords.push(r)
+    }
+   }
+   await records(o=>{if(!existing)o.add(profile);for(const r of [...extra,...newWords])o.add(r)},'readwrite')
   }
   let remembered=false
   if($('#remember').checked){
@@ -190,6 +200,85 @@ async function resume(saved){
  await enterGuide({id,key,email:identity.email,identity,cases},true,true)
 }
 $('#login').onsubmit=login
+
+const draftMime='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+const draftPrefix=id=>'draft-'+id
+const getDrafts=id=>records(o=>o.getAll(range(draftPrefix(id))))
+function archiveId(id,uuid){return draftPrefix(id)+':'+uuid}
+async function readDraft(row,owner,key){
+ const data=await unlock(key,row)
+ if(!data||!/^draft-[a-f0-9-]{36}$/.test(data.uuid)||row.id!==archiveId(owner,data.uuid)||
+   !Number.isFinite(data.created)||typeof data.name!=='string'||!data.name.toLowerCase().endsWith('.docx')||
+   typeof data.title!=='string'||typeof data.file!=='string'||!data.file.startsWith('UEsDB'))throw Error('无效的 Word 备份')
+ return data
+}
+async function storeDraft(blob,name,meta){
+ const account=user
+ if(!account)throw Error('请先登录')
+ const uuid='draft-'+crypto.randomUUID(),id=archiveId(account.id,uuid)
+ const file=encode(await blob.arrayBuffer())
+ if(!file.startsWith('UEsDB'))throw Error('请选择有效的 Word 文档')
+ const row=await seal(account.key,id,{uuid,name,created:Date.now(),file,...meta})
+ if(user!==account)throw Error('账号已切换')
+ await records(o=>o.add(row),'readwrite')
+}
+window.saveActivityWord=(blob,name,p)=>storeDraft(blob,name,{title:p.title,level:p.level,source:p.source,n:p.n,total:p.total})
+function saveWordFile(d){
+ const linkURL=URL.createObjectURL(new Blob([decode(d.file)],{type:draftMime}))
+ const a=link('',linkURL)
+ a.download=d.name;document.body.append(a);a.click();a.remove()
+ setTimeout(()=>URL.revokeObjectURL(linkURL),60000)
+}
+let listVersion=0
+async function loadWords(){
+ const version=++listVersion,account=user,box=$('#word-list'),note=$('#word-count')
+ box.replaceChildren();note.textContent='正在读取草案…'
+ try{
+  const rows=await getDrafts(account.id)
+  const found=await Promise.allSettled(rows.map(r=>readDraft(r,account.id,account.key)))
+  if(user!==account||version!==listVersion)return
+  const docs=found.filter(v=>v.status==='fulfilled').map(v=>v.value).sort((a,b)=>b.created-a.created)
+  note.textContent=docs.length?'共 '+docs.length+' 份，最新版本在前。':'在案例下点击「分析参考」生成 Word，草案会自动保存在这里。'
+  if(docs.length!==rows.length)note.textContent+=' 部分文件暂时无法读取。'
+  for(const d of docs){
+   const row=el('div','word-row'),main=el('div','word-title'),acts=el('div','word-acts')
+   const stamp=new Date(d.created).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})
+   main.append(el('b','',d.title),el('small','',stamp+(d.imported?' 导入':' 生成')))
+   if(!d.imported)main.append(el('small','',d.level+'　'+d.n+' 人　'+d.total+' 元'))
+   const dl=button('下载 Word',()=>saveWordFile(d),'outline')
+   const del=button('删除',async()=>{
+    if(!confirm('删除这份草案「'+d.title+'」？原案例和已下载的文件会保留。'))return
+    try{
+     await records(o=>o.delete(archiveId(account.id,d.uuid)),'readwrite')
+     await loadWords()
+    }catch{note.textContent='删除失败，请重试。'}
+   },'word-delete')
+   dl.setAttribute('aria-label','下载 Word '+d.title)
+   del.setAttribute('aria-label','删除草案 '+d.title)
+   acts.append(dl,del);row.append(main,acts);box.append(row)
+  }
+ }catch{note.textContent='未能读取草案，请重试。'}
+}
+$('#word-import').onclick=()=>$('#word-file').click()
+$('#word-file').onchange=async e=>{
+ const files=Array.from(e.target.files);e.target.value=''
+ const btn=$('#word-import'),msg=$('#word-status')
+ if(!files.length)return
+ btn.disabled=true;let ok=0
+ try{
+  for(const f of files){
+   if(!/\.docx$/i.test(f.name)||f.size>16*1024*1024)continue
+   try{
+    const bytes=await f.arrayBuffer()
+    if(!new TextDecoder('latin1').decode(bytes).includes('word/document.xml'))continue
+    await storeDraft(f,f.name,{title:f.name.slice(0,-5),imported:true});ok++
+   }catch{}
+  }
+  await loadWords()
+  msg.textContent='已导入 '+ok+' 份。'+(ok<files.length?'部分文件未导入，请检查空间和文件格式。仅支持 16 MB 以内的 .docx 文件。':'')
+ }finally{btn.disabled=false}
+}
+
 function showMine(){
  $('#who').textContent=user.name
  restoreRemoved.hidden=!removed.size
@@ -203,7 +292,9 @@ function showMine(){
   a.append(photo(c.images[0],''),details);a.onclick=e=>{e.preventDefault();personal.close();jump(c.id)}
   box.append(a)
  }
- personal.showModal()
+ $('#word-status').textContent=''
+ loadWords()
+ personal.showModal();personal.scrollTop=0
 }
 $('#mine').onclick=showMine
 $('#back-guide').onclick=()=>personal.close()
@@ -238,10 +329,11 @@ $('#backup').onclick=async()=>{
  b.disabled=true
  try{
   const id=user.id,profile=await records(o=>o.get(id)),rows=await records(o=>o.getAll(range(id)))
-  const url=URL.createObjectURL(new Blob([JSON.stringify({format:'guide-private-v1',profile,rows})],{type:'application/json'}))
+  const drafts=await getDrafts(id)
+  const url=URL.createObjectURL(new Blob([JSON.stringify({format:'guide-private-v1',profile,rows,drafts})],{type:'application/json'}))
   const a=link('',url);a.download='活动手册备份-'+new Date().toISOString().slice(0,10)+'.json';a.click()
   setTimeout(()=>URL.revokeObjectURL(url),30000)
-  hint.textContent='备份包含 '+rows.length+' 条个人案例。请妥善保管文件并记住手册密码。'
+  hint.textContent='备份包含 '+rows.length+' 条个人案例、'+drafts.length+' 份 Word 草案。请妥善保管文件并记住手册密码。'
  }catch{hint.textContent='未能导出备份，请稍后重试。'}
  finally{b.disabled=false}
 }

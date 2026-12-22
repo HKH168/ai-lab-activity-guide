@@ -118,3 +118,16 @@ body:has(dialog[open]){overflow:hidden}button:disabled{opacity:.6;cursor:wait}
 .wl-foot button{white-space:nowrap}
 @media(max-width:600px){.wl-body{padding:12px 15px}.wl-grid,.wl-costs{grid-template-columns:1fr;gap:7px}.wl-costs label{display:grid;grid-template-columns:1fr 92px;align-items:center;gap:7px}.wl-foot{padding:10px 13px}.wl-foot button{font-size:14px;padding:10px}.wl-foot span{font-size:12px}#analysis h3{font-size:18px}}
 @media print{#analysis{display:none!important}}
+
+#personal .account-row{padding-bottom:8px}
+#personal .my-subhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:16px;border-top:1px solid #d4e3de}
+#personal .my-subhead h3{font-size:18px;margin:0}
+#personal .my-subhead button,.word-acts .outline{padding:6px 10px;font-size:14px;white-space:nowrap}
+#word-count,#my-count{font-size:14px;color:#516866;margin:6px 0 14px}
+.word-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 0;border-top:1px solid #dae5e0}
+.word-title{min-width:0;overflow-wrap:anywhere}
+.word-title b{display:block;margin-bottom:4px}
+.word-acts{flex:none;display:flex;gap:10px;align-items:center}
+.word-acts .word-delete{padding:6px 0;font-size:14px;color:#8d3d2b;font-family:inherit}
+#word-status:not(:empty){padding-bottom:10px}
+@media(max-width:520px){.word-row{flex-direction:column;align-items:flex-start;gap:8px}#personal .my-subhead h3{font-size:16px}.word-acts{gap:18px}}
