@@ -186,7 +186,8 @@ async function enterGuide({id,key,email,identity,cases},resuming,remembered){
   const anchor=location.hash.slice(1)
   if(anchor)jump(anchor)
   else window.scrollTo({top:0,behavior:'instant'})
-  loadShared().then(()=>{render();if(personal.open&&shared.length)loadWords();if(anchor.startsWith('case-')&&location.hash==='#'+anchor)jump(anchor)}).catch(()=>notify('公开案例暂时未加载，个人案例已保留。'))
+  refreshCloud()
+  loadShared().then(()=>{render();if(personal.open)fillMyCases();if(anchor.startsWith('case-')&&location.hash==='#'+anchor)jump(anchor)}).catch(()=>notify('公开案例暂时未加载，个人案例已保留。'))
   if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{})
 }
 async function resume(saved){
@@ -525,6 +526,13 @@ $('#word-file').onchange=async e=>{
 }
 
 function showMine(){
+ fillMyCases()
+ $('#word-status').textContent=''
+ loadWords()
+ personal.showModal();personal.scrollTop=0
+}
+function fillMyCases(){
+ restoreRemoved.hidden=!removed.size
  $('#who').textContent=user.name
  restoreRemoved.hidden=!removed.size
  const mine=temp.filter(c=>!removed.has(c.id)).sort((a,b)=>b.created-a.created)
@@ -532,14 +540,15 @@ function showMine(){
  const box=$('#my-list');box.replaceChildren()
  for(const c of mine){
   const a=link('','#'+c.id,'mine-row'),details=el('div')
-  const state=publishedMatch(c)?'已公开':'仅本机'
+  const state=pendingEdit(c)?'修改未同步':publishedMatch(c)?'已公开':'仅本机'
   details.append(el('b','',c.title),el('small','',groups[c.group].querySelector('h2').textContent+' · '+state+' · '+new Date(c.created).toLocaleDateString('zh-CN')))
   a.append(photo(c.images[0],''),details);a.onclick=e=>{e.preventDefault();personal.close();jump(c.id)}
-  box.append(a)
+  if(state!=='已公开'){
+   const row=el('div','private-case-row')
+   const send=button('发布给所有人',()=>{personal.close();publish(c)},'outline')
+   row.append(a,send);box.append(row)
+  }else box.append(a)
  }
- $('#word-status').textContent=''
- loadWords()
- personal.showModal();personal.scrollTop=0
 }
 $('#mine').onclick=showMine
 $('#back-guide').onclick=()=>personal.close()
@@ -686,7 +695,8 @@ async function originalData(article){
 function caseButtons(c,local,article=null){
  const controls=el('div','edit-options')
  const edit=button('编辑',async()=>{
-  if(local){openEditor(c);return}
+  if(writing.has(c.id))return notify('请等待本次同步完成。')
+  if(local||ownedCopy(c.id)){openEditor(ownedCopy(c.id)||c);return}
   edit.disabled=true
   try{
    const source=article?await originalData(article):c
@@ -696,7 +706,16 @@ function caseButtons(c,local,article=null){
   finally{edit.disabled=false}
  })
  controls.append(button('查看图片',()=>article?article.querySelector('.zoom').click():view(c)),edit,
-  button('发布给所有人',()=>local?publish(c):publicLink(c)),button('删除',()=>removeCase(c,local)))
+  button(local?'发布给所有人':'复制分享链接',()=>local?publish(c):publicLink(c)),button('删除',async()=>{
+   if(writing.has(c.id))return notify('正在同步，请稍候。')
+   const own=ownedCopy(c.id)
+   if(own){
+    if(!confirm('删除「'+c.title+'」的共享版本和本机副本？其他人也将看不到这条案例。'))return
+    if(await writeCloud(own,true))history.replaceState(null,'',location.pathname+location.search)
+    return
+   }
+   removeCase(c,local)
+  }))
  const analyze=button('分析参考',()=>{
   const source=article?{
    id:c.id,title:c.title,group:groups.indexOf(article.closest('section')),
@@ -723,7 +742,8 @@ function display(c,local){
  caption.append(el('span','credit','添加人：'+(safeName(c.addedBy)||'未署名')))
  fig.append(z,caption)
  const panel=el('div'),h=el('h3','',c.title)
- if(local)h.append(el('span','local-note','仅本机'))
+ if(local)h.append(el('span','local-note',pendingEdit(c)?'修改未同步':'仅本机'))
+ else if(![street.id,...staticCases.map(x=>x.id)].includes(c.id))h.append(el('span','sync-credit','已共享'))
  panel.append(h)
  if(c.author)panel.append(el('div','meta',c.author))
  if(c.text)panel.append(el('p','body-copy',c.text))
@@ -738,7 +758,7 @@ function display(c,local){
 function render(){
  all('.added').forEach(n=>n.remove())
  const ids=new Set(shared.map(c=>c.id))
- const drafts=temp.filter(c=>!publishedMatch(c))
+ const drafts=temp.filter(c=>!publishedMatch(c)||pendingEdit(c))
  const suppressed=new Set([...removed,...drafts.map(c=>c.sourceId).filter(Boolean)])
  for(const {id,nodes} of originals){
   for(const {node,marker} of nodes){
@@ -746,8 +766,8 @@ function render(){
    else if(!node.isConnected)marker.after(node)
   }
  }
- const items=[...shared,...drafts].filter(c=>!suppressed.has(c.id)).sort((a,b)=>a.created-b.created)
- for(const c of items)display(c,!ids.has(c.id))
+ const items=[...shared.filter(x=>!pendingEdit(ownedCopy(x.id)||{})),...drafts].filter(c=>!suppressed.has(c.id)).sort((a,b)=>a.created-b.created)
+ for(const c of items)display(c,!ids.has(c.id)||pendingEdit(c))
  $('.tag span').textContent=strip.children.length+' 条收藏　/　4 类玩法'
  groups.forEach(g=>{$('nav a[href="#'+g.id+'"] span').textContent=g.querySelectorAll('article').length+' 条'})
  if(typeof panel!=='undefined'&&!panel.hidden)renderPosts();if(items.length)$('header + .strip + small').textContent='点击封面查看案例。标有“仅本机”的内容不会随网址分享。'
@@ -971,7 +991,9 @@ async function scanShots(force=false){
   editID=archiveID=c.id
   changed=false
   scanState('')
-  editor.close();jump(c.id);notify('已自动存到本机 · '+locationName+'。'+suffix)
+  editor.close();jump(c.id)
+  if($('#auto-public').checked)await writeCloud(c)
+  else notify('已自动存到本机 · '+locationName+'。'+suffix)
  }catch{scanState('已识别。浏览器存储不可用，请检查剩余空间或网站权限。')}
  finally{autoBusy=false;all('#case-form button[type=submit]').forEach(b=>b.disabled=inFlight)}
 }
@@ -990,7 +1012,11 @@ function openEditor(c,fromPublic=false){
  editingSource=fromPublic?c:null
  form.reset();fail('');editID=c?.id||'';pics=c?[...c.images]:[];changed=false
  $('#credit-preview').textContent='添加人：'+(contributor(c)||'未署名')+'。'
- $('#ed-title').textContent=fromPublic?'编辑个人版本，公开原版保留':c?'编辑本机案例':'添加案例'
+ $('#auto-options').hidden=!!c
+ const mineShared=!!c?.shareKey
+ form.querySelector('[value=local]').hidden=mineShared
+ form.querySelector('[value=release]').textContent=mineShared?'保存并同步修改':'保存并共享'
+ $('#ed-title').textContent=mineShared?'编辑共享案例':fromPublic?'编辑个人版本，公开原版保留':c?'编辑本机案例':'添加案例'
  for(const k of ['title','url','author','text','use','record'])$('#c'+k).value=c?.[k]||''
  $('#cgroup').value=String(c?.group??(groups.findIndex(g=>g.getBoundingClientRect().top<=80&&g.getBoundingClientRect().bottom>80)+1||1)-1)
  all('#targets input').forEach((box,i)=>box.checked=c?c.goals.includes(i):false)
@@ -1047,16 +1073,27 @@ form.onsubmit=async e=>{
  const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:editingSource?Date.now():prev?.created||Date.now(),sourceId:prev?.sourceId,addedBy:contributor(prev),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(box=>Number(box.value))}
  for(const k of ['title','url','author','text','use','record'])c[k]=$('#c'+k).value.trim()
  if(c.url&&!extract(c.url))return fail('请填写有效网址，或者留空自动生成搜索链接。')
+ if(prev?.shareKey){c.shareKey=prev.shareKey;c.pendingShare=true}
  c.url=extract(c.url);c.title=c.title||c.text.split('\n')[0].slice(0,35)||groups[c.group].querySelector('h2').textContent+' · '+new Date().toLocaleDateString('zh-CN')
  if(!valid(c))return fail('请检查标题、图片和链接格式。')
  try{await db('put',c)}catch{return fail('浏览器没有足够的存储空间或禁止保存。请启用网站存储后再试。')}
  temp=temp.filter(x=>x.id!==c.id);temp.push(c);render();editor.close();jump(c.id)
- if(e.submitter?.value==='release')publish(c);else notify('已保存到本机。点击“发布给所有人”即可共享。')
+ if(e.submitter?.value==='release'||prev?.shareKey)await writeCloud(c);else notify('已保存到本机。点击“发布给所有人”即可共享。')
 }
 function publish(c){
- const {sourceId,...payload}=c
+ const {sourceId}=c,payload=publicFields(c)
  publishing=payload;$('#pub-name').textContent=c.title+(sourceId?'（作为新案例发布）':'');$('#fname').textContent=c.id+'.json';$('#pub-msg').textContent=''
  $('#web-publish').hidden=manager;$('#local-publish').hidden=!manager;$('#send-case').disabled=false;release.showModal()
+}
+$('#share-now').onclick=async()=>{
+ const target=temp.find(x=>x.id===publishing.id)
+ if(!target)return
+ const btn=$('#share-now')
+ btn.disabled=true;$('#pub-msg').textContent='正在同步到共享主页…'
+ try{
+  if(await writeCloud(target))release.close()
+  else $('#pub-msg').textContent='未能同步。案例已保留在本机，请重试或通过 GitHub 发布。'
+ }finally{btn.disabled=false}
 }
 $('#export-case').onclick=()=>{
  const href=URL.createObjectURL(new Blob([JSON.stringify(publishing)],{type:'application/json'}))
@@ -1069,6 +1106,119 @@ $('#send-case').onclick=async()=>{
  shared.push(c);render();release.close();jump(c.id);notify('已提交到 GitHub。公开页面会在部署完成后更新。')
  }catch(e){$('#pub-msg').textContent=e.message;$('#send-case').disabled=false}
 }
+
+const syncBase='https://weavelab-case-sync-hkh168.business-wor-5673.chatgpt.site/cases'
+const cloud=new Map(),writing=new Set()
+let staticCases=[],reading=false,changes=0
+const syncText=el('span','','正在更新共享案例…')
+const syncNow=button('刷新共享案例',()=>refreshCloud(true),'sync-now')
+const syncBar=el('div','sync-bar')
+syncBar.append(syncText,syncNow)
+$('header + .strip + small').after(syncBar)
+function combine(){
+ shared=[street,...staticCases,...Array.from(cloud.values(),v=>v.item)]
+}
+function refreshCards(){
+ combine()
+ render()
+ if(personal.open)fillMyCases()
+}
+async function syncRequest(path='',body){
+ const options={cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(body?30000:12000)}
+ if(body)Object.assign(options,{method:'POST',body:JSON.stringify(body)})
+ const r=await fetch(syncBase+path,options)
+ if(!r.ok)throw Error('sync '+r.status)
+ return r.json()
+}
+async function refreshCloud(manual=false){
+ if(!user||reading||location.protocol==='file:')return
+ reading=true;syncNow.disabled=true
+ const generation=changes
+ if(manual)syncText.textContent='正在更新…'
+ try{
+  const list=await syncRequest()
+  if(!Array.isArray(list))throw Error()
+  const next=new Map()
+  const tasks=list.filter(v=>/^case-[a-f0-9]{32}$/.test(v.id)&&v.id!==street.id&&typeof v.rev==='string')
+  let dirty=false,failed=false
+  async function worker(){
+   while(tasks.length){
+    const {id,rev}=tasks.pop()
+    const cached=cloud.get(id)
+    if(cached?.rev===rev){next.set(id,cached);continue}
+    try{
+     const item=await syncRequest('/'+id)
+     if(item.id!==id||!valid(item)||!safeName(item.addedBy))throw Error()
+     next.set(id,{item,rev});dirty=true
+    }catch{failed=true;if(cached)next.set(id,cached)}
+   }
+  }
+  await Promise.all(Array.from({length:4},worker))
+  if(generation!==changes||!user)return
+  if(dirty||cloud.size!==next.size){
+   const anchor=location.hash.slice(1),missing=anchor.startsWith('case-')&&!document.getElementById(anchor)
+   cloud.clear()
+   for(const [id,v] of next)cloud.set(id,v)
+   refreshCards()
+   if(missing)jump(anchor)
+  }
+  syncText.textContent=failed?'部分共享案例暂时未加载，请重试。':'共享案例已更新 · '+new Date().toLocaleTimeString('zh-CN',{hour12:false})
+ }catch{syncText.textContent='暂时无法连接共享服务，当前列表可能不全。'}
+ finally{reading=false;syncNow.disabled=false}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCloud()})
+window.addEventListener('online',()=>refreshCloud())
+setInterval(()=>{if(!document.hidden&&user)refreshCloud()},30000)
+function publicFields(c){
+ const {id,addedBy,created,title,author,url,text,use,record,goals,group,images}=c
+ return {id,addedBy,created,title,author,url,text,use,record,goals,group,images}
+}
+function ownedCopy(id){return temp.find(x=>x.id===id&&x.shareKey)}
+function pendingEdit(c){
+ return c.shareKey&&cloud.has(c.id)&&c.pendingShare
+}
+async function writeCloud(c,remove=false){
+ const id=c.id
+ if(writing.has(id))return false
+ writing.add(id)
+ const account=user
+ try{
+  const local=temp.find(x=>x.id===id)
+  if(!local||!user)return false
+  if(!local.shareKey){
+   local.shareKey=Array.from(bytes(32),b=>b.toString(16).padStart(2,'0')).join('')
+  }
+  if(!remove){
+   local.pendingShare=true
+   await db('put',local)
+  }
+  const payload=publicFields(local)
+  syncText.textContent=remove?'正在删除共享案例…':'正在同步「'+local.title+'」…'
+  const res=await syncRequest('/'+id,{secret:local.shareKey,remove,item:remove?undefined:payload})
+  if(account!==user)return false
+  if(remove){
+   if(!res.ok)throw Error()
+   cloud.delete(id)
+   await db('delete',id);temp=temp.filter(x=>x.id!==id)
+  }else{
+   if(!res.rev)throw Error()
+   cloud.set(id,{rev:res.rev,item:{...payload,created:res.created}})
+   delete local.pendingShare
+   await db('put',local)
+  }
+  changes++
+  refreshCards()
+  if(!remove)jump(id)
+  const msg=remove?'共享案例已删除。':'已同步到共享主页，其他人可在原网址查看。'
+  syncText.textContent=msg;notify(msg)
+  return true
+ }catch(e){
+  const msg=remove?'未能确认删除，请刷新后重试。':'共享未完成，已保留本机副本。请点「发布给所有人」重试。'
+  if(user===account){refreshCards();syncText.textContent=msg;notify(msg)}
+  return false
+ }finally{writing.delete(id)}
+}
+
 async function loadShared(){
  if(location.protocol==='file:')return
  const response=await fetch('gallery.json',{cache:'no-cache'})
@@ -1080,7 +1230,8 @@ async function loadShared(){
  const c=await r.json();if(!valid(c)||n!==c.id+'.json')throw Error('案例格式不正确')
  return c
  }))
- shared=[street,...out.filter(x=>x.status==='fulfilled'&&x.value.id!==street.id).map(x=>x.value)]
+ staticCases=out.filter(x=>x.status==='fulfilled'&&x.value.id!==street.id).map(x=>x.value)
+ combine()
  if(out.some(x=>x.status==='rejected'))notify('部分新增案例未能加载，请刷新重试。')
 }
 // Public discovery uses predefined search terms only. No form content or local photos are sent.
@@ -1158,7 +1309,7 @@ function renderPosts(){
  row.append(by,title)
  if(p.summary)row.append(el('p','',p.summary))
  const foot=el('div','post-by'),saved=[...shared,...temp].find(x=>x.url===p.url)
- foot.append(el('span','',p.live?'联网结果':'精选参考'),button(saved?'查看已加入案例':'＋ 加入案例',async e=>{
+ foot.append(el('span','',p.live?'联网结果':'精选参考'),button(saved?'查看已加入案例':'＋ 加入并共享',async e=>{
  const hit=[...shared,...temp].find(x=>x.url===p.url)
  if(hit){jump(hit.id);return}
  const btn=e.currentTarget;btn.disabled=true
@@ -1184,7 +1335,7 @@ function resultCover(p){
 async function saveFound(p){
  const c={id:'case-'+crypto.randomUUID().replaceAll('-',''),created:Date.now(),addedBy:contributor(),images:[resultCover(p)],group:p.group,goals:[[0],[0,4],[1,2],[3]][p.group],title:p.title,author:p.source,url:p.url,text:p.summary,record:'',use:''}
  if(!valid(c))throw Error('Invalid case')
- await db('put',c);temp.push(c);render();jump(c.id);notify('已加入本机案例，标题、来源和原文链接已填好。')
+ await db('put',c);temp.push(c);render();jump(c.id);await writeCloud(c)
 }
 function showPosts(scroll=true){
  panel.hidden=false;setPostsFolded(false)
@@ -1275,6 +1426,8 @@ async function startGuide(){
  }catch{msg.textContent='请允许此站点使用浏览器存储，再刷新页面。'}
  $('#starting').hidden=true;gate.hidden=false
 }
+$('#auto-public').onchange=()=>{if($('#auto-public').checked)$('#auto-store').checked=true}
+$('#auto-store').addEventListener('change',()=>{if(!$('#auto-store').checked)$('#auto-public').checked=false})
 const street=publishedStreet()
 shared=[street]
 startGuide()
