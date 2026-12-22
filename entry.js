@@ -169,6 +169,7 @@ async function enterGuide({id,key,email,identity,cases},resuming,remembered){
   persistent=remembered
   user={id,key,email,name:identity.name};temp=cases;restoreData=null
   pass.value='';mail.value='';nick.value=''
+  await loadRemoved()
   if(!resuming)try{await migrate()}catch{notify('旧版案例转入未完成，重新登录可重试。')}
   $('#starting').hidden=true;gate.hidden=true;$('#top').hidden=false
   render();restoreSearch()
@@ -191,7 +192,8 @@ async function resume(saved){
 $('#login').onsubmit=login
 function showMine(){
  $('#who').textContent=user.name
- const mine=[...temp].sort((a,b)=>b.created-a.created)
+ restoreRemoved.hidden=!removed.size
+ const mine=temp.filter(c=>!removed.has(c.id)).sort((a,b)=>b.created-a.created)
  $('#my-count').textContent=mine.length?'共 '+mine.length+' 条案例，按添加时间从新到旧排列。':'这里会保留你添加的案例和截图。'
  const box=$('#my-list');box.replaceChildren()
  for(const c of mine){
@@ -259,6 +261,104 @@ function view(c){images=c.images;$('#view-title').textContent=c.title;frame(0);v
 $('#prev-shot').onclick=()=>frame(idx-1);$('#next-shot').onclick=()=>frame(idx+1)
 viewer.onkeydown=e=>{if(e.key==='ArrowLeft')frame(idx-1);if(e.key==='ArrowRight')frame(idx+1)}
 function jump(id){const item=document.getElementById(id);if(!item)return;history.replaceState(null,'','#'+id);item.scrollIntoView({block:'start',behavior:'instant'})}
+
+let removed=new Set(),editingSource=null
+const originals=all('article[id^="p"]').map(article=>{
+ const id=article.id
+ const nodes=[article,...all('a[href="#'+id+'"]')].map(node=>{
+  const marker=document.createComment(id)
+  node.before(marker)
+  return {node,marker}
+ })
+ return {article,id,nodes}
+})
+// Store display preferences outside the public case payload and private case index.
+async function saveRemoved(next){
+ const id='hidden-'+user.id
+ const record=await seal(user.key,id,[...next])
+ await records(o=>o.put(record),'readwrite')
+ removed=next
+}
+async function loadRemoved(){
+ try{
+  const r=await records(o=>o.get('hidden-'+user.id))
+  removed=new Set(r?await unlock(user.key,r):[])
+ }catch{removed=new Set()}
+}
+const restoreRemoved=button('恢复已移除的公开案例',async()=>{
+ try{await saveRemoved(new Set());render();personal.close();notify('已恢复公开案例。')}
+ catch{notify('无法恢复，请检查本机存储。')}
+},'outline')
+$('.personal-actions').append(restoreRemoved)
+function publicLink(c){
+ const href=base+'#'+c.id
+ $('#shared-name').textContent=c.title
+ $('#shared-url').href=href;$('#shared-url').textContent=href
+ $('#copy-shared').textContent='复制案例链接'
+ $('#copy-shared').onclick=async()=>{
+  try{await navigator.clipboard.writeText(href);$('#copy-shared').textContent='链接已复制'}
+  catch{prompt('复制案例链接',href)}
+ }
+ $('#public-link').showModal()
+}
+$('#public-link .close').onclick=()=>$('#public-link').close()
+async function removeCase(c,local){
+ const message=local?'删除本机案例「'+c.title+'」？'+(c.sourceId?'删除后会重新显示公开原版。':''):'从当前账号移除「'+c.title+'」？其他人仍能查看，可在「我的」中恢复。'
+ if(!confirm(message))return
+ try{
+  if(local){await db('delete',c.id);temp=temp.filter(x=>x.id!==c.id)}
+  else await saveRemoved(new Set([...removed,c.id]))
+  if(location.hash==='#'+c.id)history.replaceState(null,'',location.pathname+location.search)
+  render();notify(local?'已删除本机案例。':'已从当前账号移除，可在「我的」中恢复。')
+ }catch{notify('操作未完成，请检查本机存储。')}
+}
+// The original cards share a sprite. Read the same region shown by the cover button.
+async function originalData(article){
+ const pic=article.querySelector('.zoom'),css=getComputedStyle(pic)
+ const src=new URL(css.backgroundImage.slice(5,-2),location.href)
+ if(src.origin!==location.origin)throw Error()
+ const im=new Image();im.src=src.href;await im.decode()
+ const [w,h]=css.backgroundSize.split(' ').map(parseFloat)
+ const sw=im.naturalWidth*100/w,sh=h?im.naturalHeight*100/h:sw*4/3
+ const sx=(im.naturalWidth-sw)*parseFloat(css.backgroundPositionX)/100
+ const sy=(im.naturalHeight-sh)*parseFloat(css.backgroundPositionY)/100
+ const canvas=document.createElement('canvas');canvas.width=Math.round(sw);canvas.height=Math.round(sh)
+ canvas.getContext('2d').drawImage(im,sx,sy,sw,sh,0,0,canvas.width,canvas.height)
+ const parts=[...article.querySelectorAll('p,h4')],body=[]
+ let use='',record=''
+ for(const p of parts){
+  const label=p.querySelector('strong')?.textContent
+  if(label==='校园用法')use=p.textContent.slice(label.length)
+  else if(label==='建议记录')record=p.textContent.slice(label.length)
+  else body.push(p.textContent)
+ }
+ const meta=article.querySelector('.meta')
+ const author=meta.lastChild.textContent.trim()
+ return {id:article.id,title:article.querySelector('h3').textContent,author:author.includes('截图未显示')?'':author,
+  text:body.join('\n'),use,record,group:groups.indexOf(article.closest('section')),goals:[...article.querySelectorAll('.actions span a')].map(x=>Number(x.hash.slice(2))-1),
+  url:article.querySelector('.actions>a').href,images:[canvas.toDataURL('image/png')],addedBy:article.querySelector('.credit').textContent.replace('添加人：','')}
+}
+function caseButtons(c,local,article=null){
+ const controls=el('div','edit-options')
+ const edit=button('编辑',async()=>{
+  if(local){openEditor(c);return}
+  edit.disabled=true
+  try{
+   const source=article?await originalData(article):c
+   if(!user||editor.open)return
+   openEditor({...source,id:'case-'+crypto.randomUUID().replaceAll('-',''),sourceId:c.id,addedBy:user.name},true)
+  }catch{notify('封面暂时无法读取，请刷新后重试。')}
+  finally{edit.disabled=false}
+ })
+ controls.append(button('查看图片',()=>article?article.querySelector('.zoom').click():view(c)),edit,
+  button('发布给所有人',()=>local?publish(c):publicLink(c)),button('删除',()=>removeCase(c,local)))
+ return controls
+}
+for(const {article,id} of originals){
+ const c={id,title:article.querySelector('h3').textContent}
+ article.querySelector('.actions').after(caseButtons(c,false,article))
+}
+
 function display(c,local){
  const id=c.id,a=link('','#'+id,'pic added');a.title=c.title;a.setAttribute('aria-label',c.title);a.append(photo(c.images[0],c.title));strip.prepend(a)
  const article=el('article','entry added');article.id=id
@@ -273,14 +373,10 @@ function display(c,local){
  if(c.author)panel.append(el('div','meta',c.author))
  if(c.text)panel.append(el('p','body-copy',c.text))
  for(const [name,t] of [['校园用法',c.use],['建议记录',c.record]])if(t){const p=el('p','body-copy');p.append(el('strong','',name),t);panel.append(p)}
- const acts=el('div','actions'),ext=link(c.url?'打开原帖':'在小红书搜索这条笔记',c.url||'https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent((c.title+' '+(c.author||'')).trim())+'&type=51')
+ const acts=el('div','actions'),ext=link(c.url&&!c.url.startsWith('https://www.xiaohongshu.com/search_result?')?'打开原帖':'在小红书搜索这条笔记',c.url||'https://www.xiaohongshu.com/search_result?keyword='+encodeURIComponent((c.title+' '+(c.author||'')).trim())+'&type=51')
  ext.target='_blank';ext.rel='noopener noreferrer'
  const badges=el('span');c.goals.forEach(i=>{badges.append(link(goals[i],'#l'+(i+1)))});acts.append(badges,ext);panel.append(acts)
- const ctl=el('div','edit-options')
- ctl.append(button('查看图片',()=>view(c)))
- if(local){
- ctl.append(button('编辑',()=>openEditor(c)),button('发布给所有人',()=>publish(c)),button('删除',async()=>{if(!confirm('从本机删除“'+c.title+'”？'))return;await db('delete',id);temp=temp.filter(x=>x.id!==id);render();notify('已从本机删除')}))
- }else ctl.append(button('复制案例链接',async()=>{const href=base+'#'+id;try{await navigator.clipboard.writeText(href);notify('已复制案例链接')}catch{prompt('复制链接',href)}}))
+ const ctl=caseButtons(c,local)
  panel.append(ctl);article.append(fig,panel);groups[c.group].querySelector('.lead').after(article)
  for(const i of c.goals)$('#l'+(i+1)+' .refs').prepend(link(c.title,'#'+id,'added'))
 }
@@ -288,9 +384,16 @@ function render(){
  all('.added').forEach(n=>n.remove())
  const ids=new Set(shared.map(c=>c.id))
  const drafts=temp.filter(c=>!ids.has(c.id))
- const items=[...shared,...drafts].sort((a,b)=>a.created-b.created)
+ const suppressed=new Set([...removed,...drafts.map(c=>c.sourceId).filter(Boolean)])
+ for(const {id,nodes} of originals){
+  for(const {node,marker} of nodes){
+   if(suppressed.has(id))node.remove()
+   else if(!node.isConnected)marker.after(node)
+  }
+ }
+ const items=[...shared,...drafts].filter(c=>!suppressed.has(c.id)).sort((a,b)=>a.created-b.created)
  for(const c of items)display(c,!ids.has(c.id))
- $('.tag span').textContent=(10+items.length)+' 条收藏　/　4 类玩法'
+ $('.tag span').textContent=strip.children.length+' 条收藏　/　4 类玩法'
  groups.forEach(g=>{$('nav a[href="#'+g.id+'"] span').textContent=g.querySelectorAll('article').length+' 条'})
  if(typeof panel!=='undefined'&&!panel.hidden)renderPosts();if(items.length)$('header + .strip + small').textContent='点击封面查看案例。标有“仅本机”的内容不会随网址分享。'
 }
@@ -443,7 +546,8 @@ function matchOriginal(result){
  if(saved)return saved.id
  const known=[/郎园.*AI/i,/kimi.*manner/i,/你的AI能让路人玩|练摊市集/i,/三百六十行.*AI路/i,/胡思乱造大会/,/PinkYeahLAB|北京AI线下活动来啦/i,/AI短电影CORE计划/i,/腾讯音乐首届高校AI/i,/理想工作的开放想象/,/零成本AI主题小游戏.*2026年会/i]
  const n=known.findIndex(rx=>rx.test(result.title.replace(/\s/g,'')))
- return n<0?'':'p'+n
+ const baseId='p'+n
+ return n<0?'':temp.find(c=>c.sourceId===baseId)?.id||(removed.has(baseId)?'':baseId)
 }
 function fillResults(result){
  for(const key of attrs){
@@ -462,8 +566,8 @@ function updateJump(){
 }
 for(const k of ['title','author','url'])$('#c'+k).addEventListener('input',updateJump)
 function currentForm(){
- const prev=temp.find(x=>x.id===editID)
- const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:prev?.created||Date.now(),addedBy:contributor(prev),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(x=>Number(x.value))}
+ const prev=temp.find(x=>x.id===editID)||editingSource
+ const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:editingSource?Date.now():prev?.created||Date.now(),sourceId:prev?.sourceId,addedBy:contributor(prev),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(x=>Number(x.value))}
  for(const k of attrs)c[k]=$('#c'+k).value.trim()
  c.url=extract(c.url)
  return c
@@ -527,10 +631,11 @@ function previews(){
  pics.forEach((src,i)=>{const box=el('div'),row=el('div');row.append(i?button('设封面',()=>{pics.unshift(...pics.splice(i,1));changed=true;previews();photoChange()},''):el('span','','封面'),button('移除',()=>{pics.splice(i,1);changed=true;previews();photoChange()},''));box.append(photo(src,'截图 '+(i+1)),row);$('#thumbs').append(box)})
  $('#shot-tip').textContent=pics.length?'已选择 '+pics.length+' 张图片':''
 }
-function openEditor(c){
+function openEditor(c,fromPublic=false){
+ editingSource=fromPublic?c:null
  form.reset();fail('');editID=c?.id||'';pics=c?[...c.images]:[];changed=false
  $('#credit-preview').textContent='添加人：'+(contributor(c)||'未署名')+'。'
- $('#ed-title').textContent=c?'编辑本机案例':'添加案例'
+ $('#ed-title').textContent=fromPublic?'编辑个人版本，公开原版保留':c?'编辑本机案例':'添加案例'
  for(const k of ['title','url','author','text','use','record'])$('#c'+k).value=c?.[k]||''
  $('#cgroup').value=String(c?.group??(groups.findIndex(g=>g.getBoundingClientRect().top<=80&&g.getBoundingClientRect().bottom>80)+1||1)-1)
  all('#targets input').forEach((box,i)=>box.checked=c?c.goals.includes(i):false)
@@ -571,10 +676,10 @@ async function addPictures(files){
 }
 $('#shot').onchange=e=>addPictures([...e.target.files])
 $('#drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#shot').click()}}
-document.addEventListener('paste',e=>{if(!user||personal.open||release.open||viewer.open||dlg.open)return;const f=[...e.clipboardData.files];if(f.length){e.preventDefault();addPictures(f)}})
+document.addEventListener('paste',e=>{if(!user||$('#public-link').open||personal.open||release.open||viewer.open||dlg.open)return;const f=[...e.clipboardData.files];if(f.length){e.preventDefault();addPictures(f)}})
 document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();$('#drop').classList.add('over')}})
 document.addEventListener('dragleave',()=>$('#drop').classList.remove('over'))
-document.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();$('#drop').classList.remove('over');if(user&&!personal.open&&!release.open&&!viewer.open&&!dlg.open)addPictures([...e.dataTransfer.files])}})
+document.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();$('#drop').classList.remove('over');if(user&&!$('#public-link').open&&!personal.open&&!release.open&&!viewer.open&&!dlg.open)addPictures([...e.dataTransfer.files])}})
 form.onsubmit=async e=>{
  e.preventDefault()
  if(processing||autoBusy)return fail('正在处理图片，请稍候。')
@@ -583,8 +688,8 @@ form.onsubmit=async e=>{
   stopScan()
  }
  if(!pics.length)return fail('请先添加一张案例截图。')
- const prev=temp.find(x=>x.id===editID)
- const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:prev?.created||Date.now(),addedBy:contributor(prev),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(box=>Number(box.value))}
+ const prev=temp.find(x=>x.id===editID)||editingSource
+ const c={id:editID||'case-'+crypto.randomUUID().replaceAll('-',''),created:editingSource?Date.now():prev?.created||Date.now(),sourceId:prev?.sourceId,addedBy:contributor(prev),images:[...pics],group:Number($('#cgroup').value),goals:all('#targets input:checked').map(box=>Number(box.value))}
  for(const k of ['title','url','author','text','use','record'])c[k]=$('#c'+k).value.trim()
  if(c.url&&!extract(c.url))return fail('请填写有效网址，或者留空自动生成搜索链接。')
  c.url=extract(c.url);c.title=c.title||c.text.split('\n')[0].slice(0,35)||groups[c.group].querySelector('h2').textContent+' · '+new Date().toLocaleDateString('zh-CN')
@@ -594,7 +699,8 @@ form.onsubmit=async e=>{
  if(e.submitter?.value==='release')publish(c);else notify('已保存到本机。点击“发布给所有人”即可共享。')
 }
 function publish(c){
- publishing=c;$('#pub-name').textContent=c.title;$('#fname').textContent=c.id+'.json';$('#pub-msg').textContent=''
+ const {sourceId,...payload}=c
+ publishing=payload;$('#pub-name').textContent=c.title+(sourceId?'（作为新案例发布）':'');$('#fname').textContent=c.id+'.json';$('#pub-msg').textContent=''
  $('#web-publish').hidden=manager;$('#local-publish').hidden=!manager;$('#send-case').disabled=false;release.showModal()
 }
 $('#export-case').onclick=()=>{
