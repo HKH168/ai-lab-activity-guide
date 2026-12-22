@@ -10,54 +10,193 @@ function link(text,href,cls=''){const a=el('a',cls,text);a.href=href;return a}
 function button(text,fn,cls='local-action'){const b=el('button',cls,text);b.type='button';b.onclick=fn;return b}
 function notify(txt){const n=$('#feedback');n.textContent=txt;n.hidden=false;clearTimeout(toastId);toastId=setTimeout(()=>n.hidden=true,4200)}
 function fail(msg){$('.error').textContent=msg}
-// Keep contact details separate from every public case and download.
-const profileKey='ai-guide-profile-v1',mail=$('#qq-mail'),nickname=$('#nickname'),hint=$('#profile-hint')
-function safeName(name){
- return typeof name==='string'&&name.trim().length<=24&&!/[@＠\r\n]/.test(name)?name.trim():''
+
+const mail=$('#qq-mail'),nick=$('#nickname'),pass=$('#pass'),gate=$('#gate'),personal=$('#personal'),msg=$('#login-note')
+let user=null,creating=false,restoreData=null
+const enc=new TextEncoder(),dec=new TextDecoder()
+const safeName=v=>typeof v==='string'&&v.trim().length<=24&&!/[@＠\r\n]/.test(v)?v.trim():''
+const contributor=c=>safeName(c?.addedBy)||user?.name||''
+function normalize(v){
+ const s=String(v||'').trim().toLowerCase()
+ return /^\d{5,12}$/.test(s)?s+'@qq.com':s
 }
-function profileHint(text,invalid=false){
- hint.textContent=text;hint.classList.toggle('invalid',invalid)
+for(const k of [2,4,7,5]){
+ const art=$('.strip a[href="#p'+k+'"]'),tile=el('div',art.className)
+ tile.style.cssText=art.style.cssText;$('#covers').append(tile)
 }
-try{
- const saved=JSON.parse(localStorage.getItem(profileKey)||'{}')
- mail.value=saved.email||'';nickname.value=safeName(saved.name)
-}catch{}
-$('#profile').oninput=()=>profileHint('保存后本机会记住这些信息。发布时只显示用户名。')
-$('#profile').onsubmit=e=>{
- e.preventDefault()
- let email=mail.value.trim().toLowerCase()
- if(/^\d{5,12}$/.test(email))email+='@qq.com'
- if(email&&!/^[a-z0-9][a-z0-9._-]*@qq\.com$/.test(email)){
-  profileHint('请输入 QQ 邮箱，例如 123456@qq.com。',true);mail.focus();return
- }
- const name=safeName(nickname.value)
- if(!name){profileHint('请填写用于署名的用户名，请勿使用邮箱。',true);nickname.focus();return}
- mail.value=email;nickname.value=name
+function openStore(name,table){
+ return new Promise((resolve,reject)=>{
+  const r=indexedDB.open(name,1)
+  r.onupgradeneeded=()=>r.result.createObjectStore(table,{keyPath:'id'})
+  r.onerror=()=>reject(r.error);r.onsuccess=()=>resolve(r.result)
+ })
+}
+const vault=openStore('guide-private-v1','records')
+function batch(store,table,run,mode='readonly'){
+ return new Promise((resolve,reject)=>{
+  const tx=store.transaction(table,mode),r=run(tx.objectStore(table))
+  tx.oncomplete=()=>resolve(r?.result)
+  tx.onabort=()=>reject(tx.error)
+ })
+}
+async function records(action,mode){return batch(await vault,'records',action,mode)}
+const range=id=>IDBKeyRange.bound(id+':',id+':\uffff')
+const bytes=n=>crypto.getRandomValues(new Uint8Array(n))
+function encode(b){
+ let out=''
+ const a=new Uint8Array(b)
+ for(let i=0;i<a.length;i+=32768)out+=String.fromCharCode(...a.subarray(i,i+32768))
+ return btoa(out)
+}
+const decode=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0))
+async function keyFor(password,salt){
+ const material=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey'])
+ return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:decode(salt),iterations:600000},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+}
+async function seal(key,id,object){
+ const iv=bytes(12),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(id)},key,enc.encode(JSON.stringify(object)))
+ return {id,iv:encode(iv),data:encode(cipher)}
+}
+async function unlock(key,r){
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(r.iv),additionalData:enc.encode(r.id)},key,decode(r.data))
+ return JSON.parse(dec.decode(plain))
+}
+async function db(op,value){
+ if(!user)throw Error('请先登录')
+ const id=user.id+':'+(op==='delete'?value:value.id)
+ if(op==='delete')return records(o=>o.delete(id),'readwrite')
+ const saved=await seal(user.key,id,value)
+ return records(o=>o.put(saved),'readwrite')
+}
+function mode(create=false,backup=null){
+ creating=create;restoreData=backup;pass.value='';msg.textContent=''
+ $('#name-row').hidden=!create;nick.required=create
+ $('#sign-title').textContent=backup?'恢复账号备份':create?'创建本机账号':'登录手册'
+ $('#switch-mode').textContent=create||backup?'已有账号，去登录':'创建本机账号'
+ $('#enter').textContent=backup?'恢复并登录':create?'创建并进入手册':'登录'
+ pass.autocomplete=create?'new-password':'current-password'
+ pass.placeholder=create?'至少 8 位，请勿使用 QQ 密码':'请输入手册密码'
+}
+function oldProfile(){try{return JSON.parse(localStorage.getItem('ai-guide-profile-v1'))||{}}catch{return {}}}
+$('#switch-mode').onclick=()=>mode(!creating&&!restoreData)
+$('#restore').onclick=()=>$('#backup-file').click()
+$('#backup-file').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ e.target.value=''
  try{
-  localStorage.setItem(profileKey,JSON.stringify({email,name}))
-  profileHint('已保存到本机。新案例将署名「'+name+'」，邮箱不会公开。')
- }catch{profileHint('当前无法保存到本机，本页仍可使用此用户名。',true)}
+  const data=JSON.parse(await f.text())
+  if(data.format!=='guide-private-v1'||!Array.isArray(data.rows)||!data.profile?.salt)throw Error()
+  mode(false,data);mail.focus()
+  msg.textContent='请输入备份对应的 QQ 邮箱和原手册密码。'
+ }catch{mode();msg.textContent='文件无法识别，请选择从「我的」导出的账号备份。'}
 }
-$('#forget').onclick=()=>{
- try{localStorage.removeItem(profileKey)}catch{profileHint('无法清除本机信息，请检查浏览器设置。',true);return}
- mail.value='';nickname.value='';profileHint('已清除本机信息，已有案例的署名保留。')
+async function readCases(key,id,rows){
+ const cases=[]
+ for(const r of rows){
+  const c=await unlock(key,r)
+  if(!valid(c)||r.id!==id+':'+c.id)throw Error('案例数据不完整')
+  cases.push(c)
+ }
+ return cases
 }
-function contributor(previous){
- return safeName(previous?.addedBy)||safeName(nickname.value)
+// The old guide had one unscoped store. Move only confirmed records after a durable copy.
+async function migrate(){
+ const old=oldProfile(),prior=normalize(old.email)
+ if(prior&&prior!==user.email)return
+ const store=await openStore('ai-guide-entries-v1','items')
+ try{
+  const rows=await batch(store,'items',o=>o.getAll())
+  const matches=rows.filter(c=>valid(c)&&(!safeName(c.addedBy)||c.addedBy===user.name||(prior&&c.addedBy===old.name)))
+  if(!matches.length||!confirm('检测到旧版本保存在本机的 '+matches.length+' 条案例。确认是你的案例，并转入「'+user.name+'」的账号吗？'))return
+  for(const c of matches){
+   if(!temp.some(x=>x.id===c.id)){
+    c.addedBy=contributor(c);await db('put',c);temp.push(c)
+   }
+   await batch(store,'items',o=>o.delete(c.id),'readwrite')
+  }
+ }finally{store.close()}
+}
+async function login(e){
+ e.preventDefault()
+ const email=normalize(mail.value),name=safeName(nick.value),password=pass.value
+ if(!/^[a-z0-9][a-z0-9._-]*@qq\.com$/.test(email)){msg.textContent='请填写有效的 QQ 邮箱。';return}
+ if(creating&&(!name||password.length<8)){msg.textContent='请填写用户名和至少 8 位的手册密码。';return}
+ const controls=all('#gate input,#gate button')
+ controls.forEach(n=>n.disabled=true);msg.textContent=''
+ try{
+  const id=encode(await crypto.subtle.digest('SHA-256',enc.encode(email)))
+  const existing=await records(o=>o.get(id)),backup=restoreData
+  if(creating&&existing){msg.textContent='此邮箱已有本机账号，请切换到登录。';return}
+  if(!creating&&!existing&&!backup){msg.textContent='此浏览器没有该账号，请创建本机账号或从备份恢复。';return}
+  if(backup&&backup.profile.id!==id){msg.textContent='邮箱与备份不一致。';return}
+  if(existing&&backup&&backup.profile.salt!==existing.salt){msg.textContent='已有同邮箱的另一账号。请用其他浏览器恢复，以免覆盖数据。';return}
+  let profile=existing||backup?.profile
+  const salt=profile?.salt||encode(bytes(16)),key=await keyFor(password,salt)
+  let identity
+  if(creating){
+   identity={email,name};profile={...await seal(key,id,identity),salt}
+  }else{
+   try{identity=await unlock(key,profile)}catch{msg.textContent='手册密码错误，或备份已损坏。';return}
+   if(identity.email!==email||!safeName(identity.name))throw Error()
+  }
+  const rows=existing?await records(o=>o.getAll(range(id))):[]
+  const cases=await readCases(key,id,rows)
+  if(backup||creating){
+   const extra=backup?backup.rows.filter(r=>!rows.some(s=>s.id===r.id)):[]
+   cases.push(...await readCases(key,id,extra))
+   await records(o=>{if(!existing)o.add(profile);for(const r of extra)o.add(r)},'readwrite')
+  }
+  user={id,key,email,name:identity.name};temp=cases;restoreData=null
+  pass.value='';mail.value='';nick.value=''
+  try{await migrate()}catch{notify('旧版案例转入未完成，重新登录可重试。')}
+  gate.hidden=true;$('#top').hidden=false
+  render();restoreSearch()
+  const anchor=location.hash.slice(1)
+  if(anchor)jump(anchor)
+  else window.scrollTo({top:0,behavior:'instant'})
+  loadShared().then(()=>{render();if(anchor.startsWith('case-')&&location.hash==='#'+anchor)jump(anchor)}).catch(()=>notify('公开案例暂时未加载，个人案例已保留。'))
+  if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{})
+ }catch(err){msg.textContent='无法读取或保存账号，请检查浏览器存储权限、可用空间或备份文件。'}
+ finally{controls.forEach(n=>n.disabled=false)}
+}
+$('#login').onsubmit=login
+function showMine(){
+ $('#who').textContent=user.name
+ const mine=[...temp].sort((a,b)=>b.created-a.created)
+ $('#my-count').textContent=mine.length?'共 '+mine.length+' 条案例，按添加时间从新到旧排列。':'这里会保留你添加的案例和截图。'
+ const box=$('#my-list');box.replaceChildren()
+ for(const c of mine){
+  const a=link('','#'+c.id,'mine-row'),details=el('div')
+  const state=shared.some(x=>x.id===c.id)?'已公开':'仅本机'
+  details.append(el('b','',c.title),el('small','',groups[c.group].querySelector('h2').textContent+' · '+state+' · '+new Date(c.created).toLocaleDateString('zh-CN')))
+  a.append(photo(c.images[0],''),details);a.onclick=e=>{e.preventDefault();personal.close();jump(c.id)}
+  box.append(a)
+ }
+ personal.showModal()
+}
+$('#mine').onclick=showMine
+$('#back-guide').onclick=()=>personal.close()
+$('#mine-add').onclick=()=>{personal.close();$('#add-case').click()}
+$('#logout').onclick=()=>{
+ user=null;temp=[];personal.close();$('#top').hidden=true
+ history.replaceState(null,'',location.pathname);location.reload()
+}
+$('#backup').onclick=async()=>{
+ const b=$('#backup'),hint=$('#backup-info')
+ b.disabled=true
+ try{
+  const id=user.id,profile=await records(o=>o.get(id)),rows=await records(o=>o.getAll(range(id)))
+  const url=URL.createObjectURL(new Blob([JSON.stringify({format:'guide-private-v1',profile,rows})],{type:'application/json'}))
+  const a=link('',url);a.download='活动手册备份-'+new Date().toISOString().slice(0,10)+'.json';a.click()
+  setTimeout(()=>URL.revokeObjectURL(url),30000)
+  hint.textContent='备份包含 '+rows.length+' 条个人案例。请妥善保管文件并记住手册密码。'
+ }catch{hint.textContent='未能导出备份，请稍后重试。'}
+ finally{b.disabled=false}
 }
 function extract(s){
  const m=s.trim().match(/https?:\/\/[^\s<>"'，。！？、；【】《》]+/i)
  if(!m)return ''
  try{const u=new URL(m[0].replace(/[)）\],.]+$/,''));if(u.username||u.password)return '';if(u.hostname==='xhslink.com'||u.hostname.endsWith('.xiaohongshu.com'))u.protocol='https:';return u.href}catch{return ''}
-}
-const dbReady=new Promise((resolve,reject)=>{
- const req=indexedDB.open('ai-guide-entries-v1',1)
- req.onupgradeneeded=()=>req.result.createObjectStore('items',{keyPath:'id'})
- req.onerror=()=>reject(req.error);req.onsuccess=()=>resolve(req.result)
-})
-async function db(op,value){
- const d=await dbReady
- return new Promise((resolve,reject)=>{const t=d.transaction('items',op==='getAll'?'readonly':'readwrite'),o=t.objectStore('items'),r=op==='getAll'?o.getAll():o[op](value);t.oncomplete=()=>resolve(r.result);t.onabort=t.onerror=()=>reject(t.error)})
 }
 function valid(c){
  return !!c&&/^case-[a-f0-9]{32}$/.test(c.id)&&typeof c.title==='string'&&c.title.length<=80&&Number.isInteger(c.group)&&c.group>=0&&c.group<4&&
@@ -361,7 +500,7 @@ for(const d of [editor,release,viewer]){
  d.oncancel=e=>{if(d===editor){e.preventDefault();d.querySelector('.close').click()}}
 }
 async function addPictures(files){
- if(processing||autoBusy)return
+ if(!user||processing||autoBusy)return
  if(!editor.open)openEditor()
  if(inFlight)stopScan()
  const previousCount=pics.length;fail('');processing=true
@@ -382,10 +521,10 @@ async function addPictures(files){
 }
 $('#shot').onchange=e=>addPictures([...e.target.files])
 $('#drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#shot').click()}}
-document.addEventListener('paste',e=>{if(release.open||viewer.open||dlg.open)return;const f=[...e.clipboardData.files];if(f.length){e.preventDefault();addPictures(f)}})
+document.addEventListener('paste',e=>{if(!user||personal.open||release.open||viewer.open||dlg.open)return;const f=[...e.clipboardData.files];if(f.length){e.preventDefault();addPictures(f)}})
 document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();$('#drop').classList.add('over')}})
 document.addEventListener('dragleave',()=>$('#drop').classList.remove('over'))
-document.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();$('#drop').classList.remove('over');if(!release.open&&!viewer.open&&!dlg.open)addPictures([...e.dataTransfer.files])}})
+document.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();$('#drop').classList.remove('over');if(user&&!personal.open&&!release.open&&!viewer.open&&!dlg.open)addPictures([...e.dataTransfer.files])}})
 form.onsubmit=async e=>{
  e.preventDefault()
  if(processing||autoBusy)return fail('正在处理图片，请稍候。')
@@ -433,10 +572,6 @@ async function loadShared(){
  shared=out.filter(x=>x.status==='fulfilled').map(x=>x.value)
  if(shared.length!==names.length)notify('部分新增案例未能加载，请刷新重试。')
 }
-Promise.all([db('getAll').then(rows=>{temp=rows.filter(valid)}).catch(()=>notify('当前浏览器未开启本机存储。')),loadShared().catch(()=>notify('新增案例暂时无法读取，请刷新重试。'))]).then(()=>{
- render()
- if(/^#case-[a-f0-9]{32}$/.test(location.hash))jump(location.hash.slice(1))
-})
 // Public discovery uses predefined search terms only. No form content or local photos are sent.
 const library=[[0,"香港中文大学（深圳）人工智能学院开放日","把 AI 体验搬到教学楼架空层，用艺术主题串联全天的互动项目。","港中大（深圳）人工智能学院","https://sai.cuhk.edu.cn/article/261"],[1,"银杏节 IP 形象征集暨 AIGC 文创大赛","围绕学校银杏节设计形象，让师生和校友围绕同一个校园符号创作。","河北经贸大学","https://www.hueb.edu.cn/info/1067/36622.htm"],[2,"AI 切磋大会「万物皆可交互」","从互动故事到可操作影像，让观众通过探索改变作品的呈现方式。","碳基社区","https://www.carbounity.com/activities/52"],[3,"Hi Youth 黑客松里的 19 份作品","从组队选题到游园会演示，参与者把生活里的小问题做成可试用的产品。","OpenBMB","https://openbmb.cn/newsroom/hi-youth-hackathon-modelbest-pilotdeck-recap"],[0,"中关村创业大街的 AI 创造者嘉年华","用整条街的展区连接创作者和公众，让路人沿途体验多种 AI 产品。","北京市科委、中关村管委会","https://www.ncsti.gov.cn/kjdt/scyq/zgckxc/zgcdt/202509/t20250919_219630.html"],[1,"屈臣氏集团 185 周年高校 AIGC 创意大赛","以品牌周年为题，向高校学生征集 AI 创意作品。","未来设计师大赛","https://ncda.org.cn/dsjs/dsnr/mtsd/9B6/"],[2,"人工智能学院破冰活动中的兴趣聚类","先用兴趣找到新伙伴，再用加字讲故事的方式让小组成员接力创作。","中国科学院大学人工智能学院","https://ai.ucas.edu.cn/index.php/zh-cn/dthd/sshd/7543-20251602"],[3,"清华 Outlier 黑客松的校园互动作品","团队把 AI 分身和校园 NFC 贴纸结合，学生用手机轻触就能体验。","中国教育和科研计算机网","https://cernet.edu.cn/xxh/xy/xytp/202603/t20260323_2723858.shtml"],[0,"校园生涯体验嘉年华与就业创业服务开放日","把 AI 体验和职业规划活动放在同一场开放日，围绕真实就业场景设计互动。","广东工业大学","https://xsc.gdut.edu.cn/info/1033/6451.htm"],[1,"夏日清凉实验室 AI 脑洞大赛","以夏天降温为主题，参赛者提交想象中的产品图，并说明用到的提示词和工具。","易企秀","https://help.eqxiu.com/doc/3758/"],[2,"AgentLand Festival 游戏创作交流","通过系列工作坊交流 AI 游戏开发经验，认识潜在队友，再把作品带到年终活动。","AgentLand","https://itch.io/jam/agentland-festival-2025"],[3,"百所高校顺德行暨创青春 AI 黑客松","用企业实际问题出题，团队现场展示方案，邀请企业代表判断试用价值。","中国教育电视台","https://www.centv.cn/yaowen114/p/600553.html"]].map(([group,title,summary,source,url])=>({group,title,summary,source,url,date:'',live:false}))
 const topicNames=['展览互动','品牌征集','社群共创','作品展示']
@@ -582,10 +717,21 @@ $('#post-search').onclick=()=>{
 }
 const oldAdd=$('#add-case').onclick
 $('#add-case').onclick=()=>{if(hadDraft){hadDraft=false;editor.showModal();if(pics.length)scanShots()}else oldAdd()}
+function restoreSearch(){
 const wanted=new URLSearchParams(location.search).get('posts')
 if(/^[0-4]$/.test(wanted||'')){discover(Number(wanted)-1,true)}
 else try{
  const state=JSON.parse(localStorage.getItem(cacheKey))
  if(state&&Array.isArray(state.matches)){matches=state.matches.filter(siteOK);providers=state.providers;timeLabel=state.timeLabel;topic=Number.isInteger(state.topic)&&state.topic>=-1&&state.topic<4?state.topic:-1;showPosts(false);if(state.folded)$('#post-hide').click()}
 }catch{}
+}
+$('#enter').disabled=true
+records(o=>o.count()).then(total=>{
+ mode(total===0)
+ if(!total){
+  const old=oldProfile()
+  mail.value=normalize(old.email);nick.value=safeName(old.name)
+ }
+ $('#enter').disabled=false
+}).catch(()=>{msg.textContent='请允许此站点使用浏览器存储，再刷新页面。'})
 })()
