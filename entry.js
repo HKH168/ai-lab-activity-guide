@@ -296,7 +296,7 @@ function wordReference(row,main,d,choices,account){
 }
 
 window.saveActivityWord=async(blob,name,p)=>{
- await storeDraft(blob,name,{title:p.title,level:p.level,source:p.source,caseId:p.caseId,thumb:await snapshotCover(p.cover),n:p.n,total:p.total})
+ await storeDraft(blob,name,{title:p.title,level:p.level,source:p.source,caseId:p.caseId,thumb:await snapshotCover(p.cover),n:p.n,total:p.total,budget:p.budget})
  if(personal.open)await loadWords()
 }
 function saveWordFile(d){
@@ -323,7 +323,7 @@ async function loadWords(){
    main.append(el('b','',d.title))
    wordReference(row,main,d,choices,account)
    main.append(el('small','',stamp+(d.imported?' 导入':' 生成')))
-   if(!d.imported)main.append(el('small','',d.level+'　'+d.n+' 人　'+d.total+' 元'))
+   if(!d.imported)main.append(el('small','',d.level+'　'+d.n+' 人　预计 '+d.total+' 元'+(Number.isFinite(d.budget)?'　预算上限 '+d.budget+' 元':'')))
    const dl=button('下载 Word',()=>saveWordFile(d),'outline')
    const del=button('删除',async()=>{
     if(!confirm('删除这份草案「'+d.title+'」？原案例和已下载的文件会保留。'))return

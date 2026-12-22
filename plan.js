@@ -55,13 +55,18 @@ const html=`<dialog id="analysis" aria-labelledby="plan-head">
 <label>参与人数（不含工作人员）<input id="wl-n" type="number" required min="8" max="500" step="1"></label>
 </div>
 <p class="wl-hint" id="wl-scale"></p>
+<h4>活动预算 <span id="wl-sum" aria-live="polite"></span></h4>
+<div class="wl-grid wl-budget">
+<label>预算上限（元）<input id="wl-budget" type="number" inputmode="decimal" min="0" step="0.01" max="99999999" placeholder="选填，留空按明细估算"></label>
+<output id="wl-balance" aria-live="polite"></output>
+</div>
+<div class="wl-costs"></div>
+<p class="wl-hint">按校内免费场地、自备设备和志愿人手估算。单价与固定费用可修改，实际支出以询价和审批为准。</p>
 <h4>活动定位与目的</h4>
 <p id="wl-goal"></p><p id="wl-why"></p>
 <h4>建议流程</h4>
 <ol id="wl-steps"></ol>
-<h4>预算估算 <span id="wl-sum" aria-live="polite"></span></h4>
-<div class="wl-costs"></div>
-<p class="wl-hint">按校内免费场地、自备设备和志愿人手估算。单价与固定费用可修改，实际支出以询价和审批为准。</p>
+
 <h4>验收与跟进</h4>
 <p id="wl-check"></p>
 <p id="wl-output"></p>
@@ -78,19 +83,27 @@ function update(){
  const n=+people.value,j=+level.value,group=sizes[n<=20?0:n<=40?1:n<=60?2:n<=120?3:4]
  const [size,staff,prep]=group,[purpose,finish,owner,keep,metric]=targets[j]
  const costs=[...form.querySelectorAll('.wl-costs input')].map((v,i)=>({item:model[11+2*i],qty:i===0?n:1,unit:i===0?'人':'项',cost:+v.value}))
- const total=costs.reduce((sum,r)=>sum+r.qty*r.cost,0)
+ const cents=costs.reduce((sum,r)=>sum+r.qty*Math.round(r.cost*100),0)
+ const total=cents/100,limit=$('#wl-budget'),budget=limit.value===''?null:Math.round(+limit.value*100)/100
+ const gap=budget===null?null:(Math.round(budget*100)-cents)/100
+ const average=n>0?Math.round(cents/n)/100:0
+ const status=gap===null?'':gap<0?'超出预算 '+(-gap)+' 元':gap>0?'剩余额度 '+gap+' 元':'与预算持平'
  const schedule=steps.slice()
  schedule[2]+=' '+finish
  const reason=/^p\d$/.test(src.id)&&j===model[2]?reasons[kind]:'本次'+$('#wl-type').value.trim()+'优先看'+['首次参与和后续预约','岗位匹配和入组留存','成员独立完成任务的能力','原型能否通过用户测试','合作方是否落实试用并持续使用'][j]+'。'
  const plan={reason,title:$('#wl-name').value.trim(),kind:$('#wl-type').value.trim(),level:levels[j],n,size,staff,prep,venue:model[4],duration:model[7],mode:topicText,
- audience:model[5],purpose,owner,keep,metric:metric(n),costs,total,schedule,source:src.title,caseId:src.id,cover:src.images?.[0],url:src.url}
+ audience:model[5],purpose,owner,keep,metric:metric(n),costs,total,budget,average,status,schedule,source:src.title,caseId:src.id,cover:src.images?.[0],url:src.url}
  $('#wl-scale').textContent=size+'活动，建议安排 '+staff+' 执行，筹备期 '+prep+'。'
  $('#wl-goal').textContent='面向'+plan.audience+'，在'+plan.venue+'开展，预计用时 '+plan.duration+'。'+purpose
  $('#wl-why').textContent=levels[j]+'。'+reason
  $('#wl-steps').replaceChildren(...schedule.map(t=>{const li=document.createElement('li');li.textContent=t;return li}))
  $('#wl-check').textContent=plan.metric
  $('#wl-output').textContent='建议由'+owner+'负责人跟进，归档'+keep+'。'
- $('#wl-sum').textContent=form.checkValidity()?'预计 '+total+' 元':'请检查输入'
+ const ready=people.validity.valid&&limit.validity.valid&&[...form.querySelectorAll('.wl-costs input')].every(v=>v.validity.valid)
+ $('#wl-sum').textContent=ready?'预计 '+total+' 元':'请检查输入'
+ const balance=$('#wl-balance')
+ balance.classList.toggle('over',ready&&gap!==null&&gap<0)
+ balance.textContent=ready?['人均 '+average+' 元',status].filter(Boolean).join('，'):'请检查人数和金额，费用最多保留两位小数。'
  return plan
 }
 function preview(c){
@@ -107,7 +120,7 @@ function preview(c){
  }
  const [title,type,defaultGoal,n,venue,audience,reason,duration,a,b,d]=model
  level.value=String(selected.length&&!selected.includes(defaultGoal)?selected[0]:defaultGoal)
- people.value=n
+ people.value=n;$('#wl-budget').value=''
  $('#wl-source').textContent='参考「'+brief(c.title,50)+'」'
  $('#wl-name').value=original?title:'校园实践：'+name
  $('#wl-type').value=type
@@ -131,7 +144,7 @@ function preview(c){
  for(let i=0;i<3;i++){
   const label=document.createElement('label'),v=document.createElement('input')
   label.textContent=model[11+2*i]+(i===0?'（元/人）':'（元）')
-  v.type='number';v.min='0';v.max='100000';v.step='1';v.required=true;v.value=model[12+2*i]
+  v.type='number';v.min='0';v.max='100000';v.step='0.01';v.inputMode='decimal';v.required=true;v.value=model[12+2*i]
   label.append(v);rates.append(label)
  }
  $('#wl-feedback').textContent='下载后可用 Word 编辑'
@@ -176,9 +189,10 @@ async function word(p){
  heading('活动定位与目的'),para('面向'+p.audience+'。'+p.purpose),
  paragraph([link]),para(p.mode),para(p.reason),heading('举办流程'),
  ...p.schedule.map((s,i)=>paragraph([run(['准备　','现场　','收尾　'][i],{bold:true,color:'17665E'}),run(s)])),
- heading('经费测算'),
- table([['支出项目','数量','单价（元）','小计（元）'],...p.costs.map(r=>[r.item,r.qty+' '+r.unit,r.cost,r.cost*r.qty])],[3360,1700,2120,2180],true),
- paragraph([run('预计合计 '+p.total+' 元。',{bold:true,size:21}),run('按场地免费、设备自备、志愿人手估算，实际支出以询价和审批为准。',{size:20})],{spacing:{before:60,after:55}}),
+ heading('活动预算'),
+ table([['支出项目','数量','单价（元）','小计（元）'],...p.costs.map(r=>[r.item,r.qty+' '+r.unit,r.cost,Math.round(r.cost*100)*r.qty/100])],[3360,1700,2120,2180],true),
+ paragraph([run('预计合计 '+p.total+' 元，人均 '+p.average+' 元。'+(p.budget===null?'':'预算上限 '+p.budget+' 元，'+p.status+'。'),{bold:true,size:22})]),
+ paragraph([run('按场地免费、设备自备、志愿人手估算，实际支出以询价和审批为准。',{size:20})],{spacing:{before:60,after:55}}),
  heading('验收与跟进'),para(p.metric),para('建议由'+p.owner+'负责人跟进，归档'+p.keep+'。'),
  paragraph([run('活动日期　____________　　 执行负责人　____________　　 复盘日期　____________',{size:20,color:'4C6261'})],{spacing:{before:100,after:0}})
  ]
