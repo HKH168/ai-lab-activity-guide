@@ -60,7 +60,7 @@ h4{margin:17px 0 2px;color:#173d3b;font-size:18px}.sourcehint{color:#596866;font
 #login #remember{width:17px;height:17px;margin:0;padding:0;accent-color:#00695e;cursor:pointer}
 #personal [hidden]{display:none!important}#public-link{padding:0;color:#192e33}#public-link .pubbody{padding:18px 22px}#public-link .close{padding:0}#public-link .bar h2{font-size:19px}
 @media(max-width:480px){.edit-options{clear:both;gap:5px}.edit-options button.local-action{font-size:14px;padding:7px 8px}}
-</style><link rel="stylesheet" href="entry.css?v=16"></head><body><div id="starting" role="status">正在打开活动策划收藏手册…</div><div id="gate" hidden>
+</style><link rel="stylesheet" href="entry.css?v=17"></head><body><div id="starting" role="status">正在打开活动策划收藏手册…</div><div id="gate" hidden>
 <div class="splash">
 <div class="brand"><span aria-hidden="true">✳</span> AI 实验室活动策划</div>
 <h1>活动策划收藏手册</h1>
@@ -158,10 +158,10 @@ catch(e){prompt('复制链接分享手册',url)}}
 <div class="personal-body"><div class="account-row"><b id="who"></b><button id="logout" type="button">退出登录</button></div>
 <div class="my-subhead"><h3>我的案例</h3><button class="outline" id="mine-add" type="button">＋ 添加案例</button></div>
 <p id="my-count"></p><div id="my-list"></div>
-<div class="my-subhead"><h3>我的 Word 草案</h3><button class="outline" id="word-import" type="button">导入已有 Word</button><input id="word-file" type="file" accept=".docx" hidden multiple></div>
-<p id="word-count" role="status"></p><small id="word-status" role="status"></small><div id="word-list"></div>
+<div class="my-subhead"><h3>我的 Word 草案</h3><button class="outline" id="word-import" type="button">＋ 添加 Word</button><input id="word-file" type="file" accept=".docx" hidden multiple></div>
+<small class="word-hint">生成的草案自动保存在这里，也可一次添加多份 .docx 文件。</small><p id="word-count" role="status"></p><small id="word-status" role="status"></small><div id="word-list"></div>
 <div class="personal-actions"><button id="backup" class="outline" type="button">导出账号备份</button></div>
 <small id="backup-info" role="status">备份包含个人案例、截图和 Word 草案。换设备时，在登录页选择「从备份恢复」，再输入原手册密码。</small>
 </div></dialog><dialog id="public-link" aria-labelledby="shared-heading">
 <div class="bar"><h2 id="shared-heading">此案例已向所有人发布</h2><button type="button" class="close">关闭</button></div>
-<div class="pubbody"><b id="shared-name"></b><p>复制链接分享给其他人。登录手册后即可查看。</p><p><a style="overflow-wrap:anywhere" id="shared-url"></a></p><button class="primary" id="copy-shared" type="button">复制案例链接</button></div></dialog><div id="feedback" role="status" hidden></div><script src="plan.js?v=16"></script><script src="entry.js?v=16"></script></body></html>
+<div class="pubbody"><b id="shared-name"></b><p>复制链接分享给其他人。登录手册后即可查看。</p><p><a style="overflow-wrap:anywhere" id="shared-url"></a></p><button class="primary" id="copy-shared" type="button">复制案例链接</button></div></dialog><div id="feedback" role="status" hidden></div><script src="plan.js?v=17"></script><script src="entry.js?v=17"></script></body></html>

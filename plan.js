@@ -200,7 +200,17 @@ form.onsubmit=async e=>{
   try{await window.saveActivityWord(blob,a.download,plan);stored=true}catch(err){console.warn('草案未归档',err)}
   a.href=href;document.body.append(a);a.click();a.remove()
   setTimeout(()=>URL.revokeObjectURL(href),60000)
-  feedback.textContent=stored?'已保存至「我的 → 我的 Word 草案」，可随时下载。':'已发起下载，但未归档。请检查本机空间后导入文件。'
+  if(stored){
+   const go=document.createElement('button')
+   go.id='goto-words';go.type='button';go.textContent='查看我的草案'
+   go.onclick=()=>{
+    dlg.close()
+    $('#mine').click()
+    $('#word-import').focus({preventScroll:true})
+    $('#word-import').closest('.my-subhead').scrollIntoView({block:'center',behavior:'instant'})
+   }
+   feedback.replaceChildren('已自动保存 ',go)
+  }else feedback.textContent='已发起下载，但未归档。请检查本机空间后添加文件。'
  }catch(err){console.error(err);wordLib=null;feedback.textContent='生成失败，请检查网络后重试。'}
  finally{btn.disabled=false}
 }

@@ -131,3 +131,10 @@ body:has(dialog[open]){overflow:hidden}button:disabled{opacity:.6;cursor:wait}
 .word-acts .word-delete{padding:6px 0;font-size:14px;color:#8d3d2b;font-family:inherit}
 #word-status:not(:empty){padding-bottom:10px}
 @media(max-width:520px){.word-row{flex-direction:column;align-items:flex-start;gap:8px}#personal .my-subhead h3{font-size:16px}.word-acts{gap:18px}}
+
+#personal .word-hint{margin-top:8px}
+#personal #word-import{background:#00695e;color:white}
+#personal #word-import:hover{background:#004f48}
+#personal .word-delete{border:1px solid #ce9c91;border-radius:6px;padding:6px 10px;line-height:1.5}
+#personal .word-delete:hover{background:#fff1ed}
+#analysis #goto-words{padding:2px 0;font-size:14px;text-decoration:underline;text-underline-offset:3px;font-weight:600;white-space:nowrap}

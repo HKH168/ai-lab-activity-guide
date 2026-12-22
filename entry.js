@@ -222,7 +222,10 @@ async function storeDraft(blob,name,meta){
  if(user!==account)throw Error('账号已切换')
  await records(o=>o.add(row),'readwrite')
 }
-window.saveActivityWord=(blob,name,p)=>storeDraft(blob,name,{title:p.title,level:p.level,source:p.source,n:p.n,total:p.total})
+window.saveActivityWord=async(blob,name,p)=>{
+ await storeDraft(blob,name,{title:p.title,level:p.level,source:p.source,n:p.n,total:p.total})
+ if(personal.open)await loadWords()
+}
 function saveWordFile(d){
  const linkURL=URL.createObjectURL(new Blob([decode(d.file)],{type:draftMime}))
  const a=link('',linkURL)
@@ -251,6 +254,7 @@ async function loadWords(){
     try{
      await records(o=>o.delete(archiveId(account.id,d.uuid)),'readwrite')
      await loadWords()
+     $('#word-status').textContent='已删除「'+d.title+'」，原案例已保留。'
     }catch{note.textContent='删除失败，请重试。'}
    },'word-delete')
    dl.setAttribute('aria-label','下载 Word '+d.title)
@@ -275,7 +279,7 @@ $('#word-file').onchange=async e=>{
    }catch{}
   }
   await loadWords()
-  msg.textContent='已导入 '+ok+' 份。'+(ok<files.length?'部分文件未导入，请检查空间和文件格式。仅支持 16 MB 以内的 .docx 文件。':'')
+  msg.textContent='已添加 '+ok+' 份。'+(ok<files.length?'部分文件未导入，请检查空间和文件格式。仅支持 16 MB 以内的 .docx 文件。':'')
  }finally{btn.disabled=false}
 }
 
