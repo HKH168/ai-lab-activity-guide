@@ -532,7 +532,7 @@ function showMine(){
  const box=$('#my-list');box.replaceChildren()
  for(const c of mine){
   const a=link('','#'+c.id,'mine-row'),details=el('div')
-  const state=shared.some(x=>x.id===c.id)?'已公开':'仅本机'
+  const state=publishedMatch(c)?'已公开':'仅本机'
   details.append(el('b','',c.title),el('small','',groups[c.group].querySelector('h2').textContent+' · '+state+' · '+new Date(c.created).toLocaleDateString('zh-CN')))
   a.append(photo(c.images[0],''),details);a.onclick=e=>{e.preventDefault();personal.close();jump(c.id)}
   box.append(a)
@@ -597,8 +597,16 @@ function frame(n){idx=(n+images.length)%images.length;const pic=photo(images[idx
 function view(c){images=c.images;$('#view-title').textContent=c.title;frame(0);viewer.showModal()}
 $('#prev-shot').onclick=()=>frame(idx-1);$('#next-shot').onclick=()=>frame(idx+1)
 viewer.onkeydown=e=>{if(e.key==='ArrowLeft')frame(idx-1);if(e.key==='ArrowRight')frame(idx+1)}
-function jump(id){const item=document.getElementById(id);if(!item)return;history.replaceState(null,'','#'+id);item.scrollIntoView({block:'start',behavior:'instant'})}
+function jump(id){const own=temp.find(c=>c.id===id);if(own)id=publishedMatch(own)?.id||id;const item=document.getElementById(id);if(!item)return;history.replaceState(null,'','#'+id);item.scrollIntoView({block:'start',behavior:'instant'})}
 
+// Keep this published reference available even if a remote gallery is offline.
+function publishedStreet(){
+ const p=library.find(p=>p.url.endsWith('20250919_219630.html'))
+ return {id:'case-ae7e7376f7da4ce3b39a8f74a0559a92',created:Date.parse('2026-12-22T00:00:00+08:00'),addedBy:'郝康含',images:[resultCover(p)],group:p.group,goals:[0],title:p.title,author:p.source,url:p.url,text:p.summary,record:'',use:''}
+}
+function publishedMatch(c){
+ return shared.find(x=>x.id===c.id||(!c.sourceId&&x.id===street.id&&x.title===c.title&&x.url===c.url&&x.text===c.text&&x.author===c.author&&x.addedBy===c.addedBy&&!c.use&&!c.record&&c.group===x.group&&String(c.goals)==='0'))
+}
 let removed=new Set(),editingSource=null
 const originals=all('article[id^="p"]').map(article=>{
  const id=article.id
@@ -730,7 +738,7 @@ function display(c,local){
 function render(){
  all('.added').forEach(n=>n.remove())
  const ids=new Set(shared.map(c=>c.id))
- const drafts=temp.filter(c=>!ids.has(c.id))
+ const drafts=temp.filter(c=>!publishedMatch(c))
  const suppressed=new Set([...removed,...drafts.map(c=>c.sourceId).filter(Boolean)])
  for(const {id,nodes} of originals){
   for(const {node,marker} of nodes){
@@ -1072,8 +1080,8 @@ async function loadShared(){
  const c=await r.json();if(!valid(c)||n!==c.id+'.json')throw Error('案例格式不正确')
  return c
  }))
- shared=out.filter(x=>x.status==='fulfilled').map(x=>x.value)
- if(shared.length!==names.length)notify('部分新增案例未能加载，请刷新重试。')
+ shared=[street,...out.filter(x=>x.status==='fulfilled'&&x.value.id!==street.id).map(x=>x.value)]
+ if(out.some(x=>x.status==='rejected'))notify('部分新增案例未能加载，请刷新重试。')
 }
 // Public discovery uses predefined search terms only. No form content or local photos are sent.
 const library=[[0,"香港中文大学（深圳）人工智能学院开放日","把 AI 体验搬到教学楼架空层，用艺术主题串联全天的互动项目。","港中大（深圳）人工智能学院","https://sai.cuhk.edu.cn/article/261"],[1,"银杏节 IP 形象征集暨 AIGC 文创大赛","围绕学校银杏节设计形象，让师生和校友围绕同一个校园符号创作。","河北经贸大学","https://www.hueb.edu.cn/info/1067/36622.htm"],[2,"AI 切磋大会「万物皆可交互」","从互动故事到可操作影像，让观众通过探索改变作品的呈现方式。","碳基社区","https://www.carbounity.com/activities/52"],[3,"Hi Youth 黑客松里的 19 份作品","从组队选题到游园会演示，参与者把生活里的小问题做成可试用的产品。","OpenBMB","https://openbmb.cn/newsroom/hi-youth-hackathon-modelbest-pilotdeck-recap"],[0,"中关村创业大街的 AI 创造者嘉年华","用整条街的展区连接创作者和公众，让路人沿途体验多种 AI 产品。","北京市科委、中关村管委会","https://www.ncsti.gov.cn/kjdt/scyq/zgckxc/zgcdt/202509/t20250919_219630.html"],[1,"屈臣氏集团 185 周年高校 AIGC 创意大赛","以品牌周年为题，向高校学生征集 AI 创意作品。","未来设计师大赛","https://ncda.org.cn/dsjs/dsnr/mtsd/9B6/"],[2,"人工智能学院破冰活动中的兴趣聚类","先用兴趣找到新伙伴，再用加字讲故事的方式让小组成员接力创作。","中国科学院大学人工智能学院","https://ai.ucas.edu.cn/index.php/zh-cn/dthd/sshd/7543-20251602"],[3,"清华 Outlier 黑客松的校园互动作品","团队把 AI 分身和校园 NFC 贴纸结合，学生用手机轻触就能体验。","中国教育和科研计算机网","https://cernet.edu.cn/xxh/xy/xytp/202603/t20260323_2723858.shtml"],[0,"校园生涯体验嘉年华与就业创业服务开放日","把 AI 体验和职业规划活动放在同一场开放日，围绕真实就业场景设计互动。","广东工业大学","https://xsc.gdut.edu.cn/info/1033/6451.htm"],[1,"夏日清凉实验室 AI 脑洞大赛","以夏天降温为主题，参赛者提交想象中的产品图，并说明用到的提示词和工具。","易企秀","https://help.eqxiu.com/doc/3758/"],[2,"AgentLand Festival 游戏创作交流","通过系列工作坊交流 AI 游戏开发经验，认识潜在队友，再把作品带到年终活动。","AgentLand","https://itch.io/jam/agentland-festival-2025"],[3,"百所高校顺德行暨创青春 AI 黑客松","用企业实际问题出题，团队现场展示方案，邀请企业代表判断试用价值。","中国教育电视台","https://www.centv.cn/yaowen114/p/600553.html"]].map(([group,title,summary,source,url])=>({group,title,summary,source,url,date:'',live:false}))
@@ -1267,5 +1275,7 @@ async function startGuide(){
  }catch{msg.textContent='请允许此站点使用浏览器存储，再刷新页面。'}
  $('#starting').hidden=true;gate.hidden=false
 }
+const street=publishedStreet()
+shared=[street]
 startGuide()
 })()
