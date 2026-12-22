@@ -352,6 +352,16 @@ function caseButtons(c,local,article=null){
  })
  controls.append(button('查看图片',()=>article?article.querySelector('.zoom').click():view(c)),edit,
   button('发布给所有人',()=>local?publish(c):publicLink(c)),button('删除',()=>removeCase(c,local)))
+ const analyze=button('分析参考',()=>{
+  const source=article?{
+   id:c.id,title:c.title,group:groups.indexOf(article.closest('section')),
+   goals:[...article.querySelectorAll('.actions span a')].map(a=>Number(a.hash.slice(2))-1),
+   url:base+'#'+c.id
+  }:c
+  window.openActivityPlan(source)
+ })
+ analyze.setAttribute('aria-haspopup','dialog')
+ controls.append(analyze)
  return controls
 }
 for(const {article,id} of originals){
@@ -676,10 +686,10 @@ async function addPictures(files){
 }
 $('#shot').onchange=e=>addPictures([...e.target.files])
 $('#drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#shot').click()}}
-document.addEventListener('paste',e=>{if(!user||$('#public-link').open||personal.open||release.open||viewer.open||dlg.open)return;const f=[...e.clipboardData.files];if(f.length){e.preventDefault();addPictures(f)}})
+document.addEventListener('paste',e=>{if(!user||$('#analysis').open||$('#public-link').open||personal.open||release.open||viewer.open||dlg.open)return;const f=[...e.clipboardData.files];if(f.length){e.preventDefault();addPictures(f)}})
 document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();$('#drop').classList.add('over')}})
 document.addEventListener('dragleave',()=>$('#drop').classList.remove('over'))
-document.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();$('#drop').classList.remove('over');if(user&&!$('#public-link').open&&!personal.open&&!release.open&&!viewer.open&&!dlg.open)addPictures([...e.dataTransfer.files])}})
+document.addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();$('#drop').classList.remove('over');if(user&&!$('#analysis').open&&!$('#public-link').open&&!personal.open&&!release.open&&!viewer.open&&!dlg.open)addPictures([...e.dataTransfer.files])}})
 form.onsubmit=async e=>{
  e.preventDefault()
  if(processing||autoBusy)return fail('正在处理图片，请稍候。')
