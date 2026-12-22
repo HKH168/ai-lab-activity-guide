@@ -186,7 +186,7 @@ async function enterGuide({id,key,email,identity,cases},resuming,remembered){
   const anchor=location.hash.slice(1)
   if(anchor)jump(anchor)
   else window.scrollTo({top:0,behavior:'instant'})
-  loadShared().then(()=>{render();if(anchor.startsWith('case-')&&location.hash==='#'+anchor)jump(anchor)}).catch(()=>notify('公开案例暂时未加载，个人案例已保留。'))
+  loadShared().then(()=>{render();if(personal.open&&shared.length)loadWords();if(anchor.startsWith('case-')&&location.hash==='#'+anchor)jump(anchor)}).catch(()=>notify('公开案例暂时未加载，个人案例已保留。'))
   if(navigator.storage?.persist)navigator.storage.persist().catch(()=>{})
 }
 async function resume(saved){
@@ -222,8 +222,81 @@ async function storeDraft(blob,name,meta){
  if(user!==account)throw Error('账号已切换')
  await records(o=>o.add(row),'readwrite')
 }
+
+function draftSources(){
+ const choices=new Map()
+ for(const {article,id} of originals)choices.set(id,{id,title:article.querySelector('h3').textContent,pic:article.querySelector('figure .pic')})
+ for(const c of [...temp,...shared])choices.set(c.id,{id:c.id,title:c.title,image:c.images[0]})
+ return choices
+}
+async function snapshotCover(src){
+ if(!src)return ''
+ try{
+  const img=new Image()
+  img.src=src;await img.decode()
+  const cv=document.createElement('canvas');cv.width=171;cv.height=228
+  const scale=Math.max(cv.width/img.naturalWidth,cv.height/img.naturalHeight)
+  const w=img.naturalWidth*scale,h=img.naturalHeight*scale
+  cv.getContext('2d').drawImage(img,(cv.width-w)/2,0,w,h)
+  return cv.toDataURL('image/jpeg',.88)
+ }catch{return ''}
+}
+function wordReference(row,main,d,choices,account){
+ const name=typeof d.source==='string'?d.source:''
+ // A v17 draft has only the exact reference title. Never guess between duplicates.
+ const hits=!d.caseId&&name?[...choices.values()].filter(c=>c.title===name):[]
+ const item=d.caseId?choices.get(d.caseId):hits.length===1?hits[0]:null
+ const title=name||item?.title||''
+ const target=item&&document.getElementById(item.id)?.matches('article')?item.id:''
+ const cover=el(target?'a':'div','word-cover')
+ const source=el('div','word-source')
+ const label=el(target?'a':'span','word-reference',title)
+ if(target){
+  for(const a of [cover,label]){
+   a.href='#'+target
+   a.onclick=e=>{e.preventDefault();personal.close();jump(target)}
+  }
+  cover.setAttribute('aria-label','查看参考案例「'+title+'」')
+ }
+ const img=typeof d.thumb==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(d.thumb)?d.thumb:item?.image
+ if(img)cover.append(photo(img,''))
+ else if(item?.pic){
+  const tile=el('span',item.pic.className.replace('zoom','').trim())
+  tile.style.cssText=item.pic.style.cssText
+  tile.setAttribute('aria-hidden','true')
+  cover.append(tile)
+ }else{
+  cover.classList.add('word-file-icon')
+  cover.textContent='DOCX'
+ }
+ if(title)source.append(el('span','word-prefix','参考案例：'),label)
+ if(!item&&!img){
+  const pick=el('select','word-picker')
+  pick.setAttribute('aria-label','为「'+d.title+'」关联参考案例')
+  pick.add(new Option('关联参考案例…',''))
+  for(const c of choices.values()){
+   if(document.getElementById(c.id)?.matches('article'))pick.add(new Option(c.title,c.id))
+  }
+  pick.onchange=async()=>{
+   const selected=choices.get(pick.value)
+   if(!selected||account!==user)return
+   pick.disabled=true
+   try{
+    const id=archiveId(account.id,d.uuid)
+    const row=await seal(account.key,id,{...d,source:selected.title,caseId:selected.id,thumb:await snapshotCover(selected.image)})
+    if(account!==user)return
+    await records(o=>o.put(row),'readwrite');await loadWords()
+    $('#word-status').textContent='已关联「'+selected.title+'」。'
+   }catch{pick.disabled=false;$('#word-status').textContent='关联未保存，请稍后重试。'}
+  }
+  source.append(pick)
+ }
+ row.append(cover)
+ main.append(source)
+}
+
 window.saveActivityWord=async(blob,name,p)=>{
- await storeDraft(blob,name,{title:p.title,level:p.level,source:p.source,n:p.n,total:p.total})
+ await storeDraft(blob,name,{title:p.title,level:p.level,source:p.source,caseId:p.caseId,thumb:await snapshotCover(p.cover),n:p.n,total:p.total})
  if(personal.open)await loadWords()
 }
 function saveWordFile(d){
@@ -243,10 +316,13 @@ async function loadWords(){
   const docs=found.filter(v=>v.status==='fulfilled').map(v=>v.value).sort((a,b)=>b.created-a.created)
   note.textContent=docs.length?'共 '+docs.length+' 份，最新版本在前。':'在案例下点击「分析参考」生成 Word，草案会自动保存在这里。'
   if(docs.length!==rows.length)note.textContent+=' 部分文件暂时无法读取。'
+  const choices=draftSources()
   for(const d of docs){
    const row=el('div','word-row'),main=el('div','word-title'),acts=el('div','word-acts')
    const stamp=new Date(d.created).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})
-   main.append(el('b','',d.title),el('small','',stamp+(d.imported?' 导入':' 生成')))
+   main.append(el('b','',d.title))
+   wordReference(row,main,d,choices,account)
+   main.append(el('small','',stamp+(d.imported?' 导入':' 生成')))
    if(!d.imported)main.append(el('small','',d.level+'　'+d.n+' 人　'+d.total+' 元'))
    const dl=button('下载 Word',()=>saveWordFile(d),'outline')
    const del=button('删除',async()=>{

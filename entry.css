@@ -124,7 +124,7 @@ body:has(dialog[open]){overflow:hidden}button:disabled{opacity:.6;cursor:wait}
 #personal .my-subhead h3{font-size:18px;margin:0}
 #personal .my-subhead button,.word-acts .outline{padding:6px 10px;font-size:14px;white-space:nowrap}
 #word-count,#my-count{font-size:14px;color:#516866;margin:6px 0 14px}
-.word-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 0;border-top:1px solid #dae5e0}
+.word-row{display:grid;grid-template-columns:57px minmax(0,1fr) auto;align-items:center;gap:15px;padding:14px 0;border-top:1px solid #dae5e0}
 .word-title{min-width:0;overflow-wrap:anywhere}
 .word-title b{display:block;margin-bottom:4px}
 .word-acts{flex:none;display:flex;gap:10px;align-items:center}
@@ -138,3 +138,16 @@ body:has(dialog[open]){overflow:hidden}button:disabled{opacity:.6;cursor:wait}
 #personal .word-delete{border:1px solid #ce9c91;border-radius:6px;padding:6px 10px;line-height:1.5}
 #personal .word-delete:hover{background:#fff1ed}
 #analysis #goto-words{padding:2px 0;font-size:14px;text-decoration:underline;text-underline-offset:3px;font-weight:600;white-space:nowrap}
+
+.word-cover{display:block;width:57px;height:76px;overflow:hidden;border-radius:5px;align-self:start;margin-top:3px;background:#edf4f2}
+.word-cover .pic,.word-cover img{width:100%;height:100%;display:block;object-fit:cover;object-position:center top}
+.word-file-icon{display:grid;place-items:center;font-size:13px;font-weight:bold;color:#23665e}
+.word-source{font-size:14px;line-height:1.55;margin:2px 0 5px;color:#546864}
+.word-prefix{white-space:nowrap}
+.word-reference{overflow-wrap:anywhere;text-underline-offset:3px}
+a.word-cover:hover,a.word-cover:focus-visible{outline:2px solid #00695e;outline-offset:2px}
+.word-picker{font:inherit;display:block;width:100%;max-width:100%;margin:5px 0;padding:4px 6px;border:1px solid #bed3ce;border-radius:5px;background:white;color:#00695e}
+@media(max-width:590px){
+ .word-row{grid-template-columns:57px minmax(0,1fr);gap:8px 15px;align-items:start}
+ .word-acts{grid-column:2;gap:12px;flex-wrap:wrap}
+}

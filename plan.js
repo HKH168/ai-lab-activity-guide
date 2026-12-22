@@ -83,7 +83,7 @@ function update(){
  schedule[2]+=' '+finish
  const reason=/^p\d$/.test(src.id)&&j===model[2]?reasons[kind]:'本次'+$('#wl-type').value.trim()+'优先看'+['首次参与和后续预约','岗位匹配和入组留存','成员独立完成任务的能力','原型能否通过用户测试','合作方是否落实试用并持续使用'][j]+'。'
  const plan={reason,title:$('#wl-name').value.trim(),kind:$('#wl-type').value.trim(),level:levels[j],n,size,staff,prep,venue:model[4],duration:model[7],mode:topicText,
- audience:model[5],purpose,owner,keep,metric:metric(n),costs,total,schedule,source:src.title,url:src.url}
+ audience:model[5],purpose,owner,keep,metric:metric(n),costs,total,schedule,source:src.title,caseId:src.id,cover:src.images?.[0],url:src.url}
  $('#wl-scale').textContent=size+'活动，建议安排 '+staff+' 执行，筹备期 '+prep+'。'
  $('#wl-goal').textContent='面向'+plan.audience+'，在'+plan.venue+'开展，预计用时 '+plan.duration+'。'+purpose
  $('#wl-why').textContent=levels[j]+'。'+reason
