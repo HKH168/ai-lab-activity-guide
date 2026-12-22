@@ -70,7 +70,8 @@ async function db(op,value){
 }
 function mode(create=false,backup=null){
  creating=create;restoreData=backup;pass.value='';msg.textContent=''
- $('#name-row').hidden=!create;nick.required=create
+ nick.required=create;nick.value=''
+ nick.placeholder=create?'用于案例封面下方的署名':'输入注册时的用户名，留空沿用原名'
  $('#sign-title').textContent=backup?'恢复账号备份':create?'创建本机账号':'登录手册'
  $('#switch-mode').textContent=create||backup?'已有账号，去登录':'创建本机账号'
  $('#enter').textContent=backup?'恢复并登录':create?'创建并进入手册':'登录'
@@ -138,6 +139,7 @@ async function login(e){
   }else{
    try{identity=await unlock(key,profile)}catch{msg.textContent='手册密码错误，或备份已损坏。';return}
    if(identity.email!==email||!safeName(identity.name))throw Error()
+   if(nick.value.trim()&&name!==identity.name){msg.textContent='用户名不匹配，请填写注册时的用户名，或留空沿用原名。';return}
   }
   const rows=existing?await records(o=>o.getAll(range(id))):[]
   const cases=await readCases(key,id,rows)
