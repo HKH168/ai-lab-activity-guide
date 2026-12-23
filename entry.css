@@ -205,3 +205,34 @@ a.word-cover:hover,a.word-cover:focus-visible{outline:2px solid #00695e;outline-
 #personal .private-case-row .mine-row{min-width:0;flex:1;border-top:none}
 #personal .private-case-row button{font-size:14px;padding:6px 8px;white-space:nowrap}
 @media(max-width:540px){.private-case-row{display:block;padding-bottom:12px}.private-case-row button{margin-left:72px}}
+
+.recent-updates{margin:18px 0 26px;border-block:1px solid #cedfda;color:#192f34}
+.recent-head,.recent-item{display:flex;gap:16px;align-items:center}
+.recent-head{padding:14px 0}
+.recent-head b{font-size:19px;margin-right:auto}
+.recent-head button{border:0;background:transparent;font:inherit;font-size:14px;cursor:pointer;padding:6px 0;color:#00695e}
+.recent-head button:hover,.recent-open{text-decoration:underline;text-underline-offset:4px}
+.recent-list .recent-item{width:100%;box-sizing:border-box;padding:12px 0;text-decoration:none;background:white;text-align:left;cursor:pointer;font:inherit;border:0;border-top:1px solid #e0ece9;color:#192f34}
+.recent-list .recent-item:hover{background:#f4faf8}
+.recent-item .custom-cover,.recent-doc{width:39px;height:52px;object-fit:cover;flex:none;border-radius:4px}
+.recent-doc{display:grid;place-items:center;color:#13548d;background:#e5f0fb;font-weight:bold}
+.recent-item div{min-width:0;flex:1;font-size:16px;line-height:1.5;overflow-wrap:anywhere}
+.recent-item small{display:block;font-size:14px;color:#50696c}
+.recent-open{color:#00695e;font-size:14px;flex:none}
+#personal .word-share{font:inherit;font-size:14px;line-height:1.5;padding:6px 9px;border-radius:6px;border:1px solid #00695e;white-space:nowrap;color:#00695e}
+#personal .word-share.is-shared{background:#eaf6f0}
+#personal .word-row{grid-template-columns:57px minmax(0,1fr);row-gap:8px}
+#personal .word-acts{grid-column:2;display:flex;flex-wrap:wrap;gap:8px}
+#personal .word-cover{grid-row:1/3}
+#case-form .cmd{flex-direction:row-reverse;justify-content:flex-start}
+@media(max-width:520px){
+ .recent-head,.recent-item{gap:9px}
+ .recent-head b{font-size:16px}
+ .recent-head button{font-size:13px}
+ .recent-item small{font-size:13px}
+ .recent-item div{font-size:15px}
+ .recent-open{font-size:13px}
+ #personal .word-cover{grid-row:1}
+ #personal .word-acts{grid-column:1/-1;gap:6px}
+ #personal .word-acts button{padding:7px 6px;font-size:13px}
+}

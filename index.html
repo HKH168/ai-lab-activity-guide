@@ -60,7 +60,7 @@ h4{margin:17px 0 2px;color:#173d3b;font-size:18px}.sourcehint{color:#596866;font
 #login #remember{width:17px;height:17px;margin:0;padding:0;accent-color:#00695e;cursor:pointer}
 #personal [hidden]{display:none!important}#public-link{padding:0;color:#192e33}#public-link .pubbody{padding:18px 22px}#public-link .close{padding:0}#public-link .bar h2{font-size:19px}
 @media(max-width:480px){.edit-options{clear:both;gap:5px}.edit-options button.local-action{font-size:14px;padding:7px 8px}}
-</style><link rel="stylesheet" href="entry.css?v=22"></head><body><div id="starting" role="status">正在打开活动策划收藏手册…</div><div id="gate" hidden>
+</style><link rel="stylesheet" href="entry.css?v=23"></head><body><div id="starting" role="status">正在打开活动策划收藏手册…</div><div id="gate" hidden>
 <div class="splash">
 <div class="brand"><span aria-hidden="true">✳</span> AI 实验室活动策划</div>
 <h1>活动策划收藏手册</h1>
@@ -78,7 +78,7 @@ h4{margin:17px 0 2px;color:#173d3b;font-size:18px}.sourcehint{color:#596866;font
 <button id="enter" class="primary" type="submit">登录</button>
 </form>
 <div class="auth-links"><button id="switch-mode" type="button">创建本机账号</button><button type="button" id="restore">从备份恢复</button><input hidden type="file" id="backup-file" accept=".json,application/json"></div>
-<small>共用设备请取消保持登录，用完后退出账号。请记住手册密码，忘记后无法找回。个人案例保存在此浏览器，换设备或清除数据前请在「我的」中导出备份。</small>
+<small>共用设备请取消保持登录，用完后退出账号。请记住手册密码，忘记后无法找回。新案例默认公开，任何人都可查看截图和署名。Word 仅在你逐份确认后公开。换设备前请在「我的」中导出备份。</small>
 </div>
 </div>
 <noscript>请启用 JavaScript 后登录手册。</noscript><main id="top" hidden><header><div class="tag"><b>AI 实验室活动策划</b><span>10 条收藏　/　4 类玩法</span><button id="mine" class="outline" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg>我的</button><button class="share" type="button">分享手册</button><button id="add-case" type="button">＋ 添加案例</button></div><h1>活动策划收藏手册</h1>
@@ -120,7 +120,7 @@ catch(e){prompt('复制链接分享手册',url)}}
 </script><dialog id="editor" aria-labelledby="ed-title">
 <form id="case-form">
 <div class="bar"><h2 id="ed-title">添加案例</h2><button type="button" class="close" aria-label="关闭添加案例">关闭</button></div>
-<div class="recognize"><div><b>上传原帖截图，自动整理案例</b><small>自动识别标题、作者和正文，匹配玩法分类、实验室目标和跳转链接。</small></div><div id="auto-options"><label><input type="checkbox" id="auto-store" checked>识别明确后自动保存到本机</label><label><input id="auto-public" type="checkbox"> 本次同时公开截图、内容和署名</label></div></div><div class="fields">
+<div class="recognize"><div><b>上传原帖截图，自动整理案例</b><small>默认共享新案例。保存私人截图前，请先取消下方的公开选项。</small></div><div id="auto-options"><label><input type="checkbox" id="auto-store" checked>识别明确后自动保存</label><label><input id="auto-public" type="checkbox" checked> 公开截图、内容和署名</label></div></div><div class="fields">
 <div class="screens">
 <label id="drop" for="shot" tabindex="0"><b>＋ 上传笔记截图</b><span>也可以拖到这里，或按 Ctrl + V 粘贴</span><small>每个案例最多 6 张，首张用作封面</small></label>
 <input type="file" id="shot" accept="image/png,image/jpeg,image/webp" multiple hidden>
@@ -139,7 +139,7 @@ catch(e){prompt('复制链接分享手册',url)}}
 <label>建议记录<input id="crecord" maxlength="300"></label></details>
 </div>
 </div>
-<div class="foot"><div role="alert" class="error"></div><small><span id="credit-preview"></span>共享后，所有人可查看截图、内容和署名。</small><div class="cmd"><button type="submit" value="local" class="outline">保存到本机</button><button type="submit" value="release" class="primary">保存并共享</button></div></div>
+<div class="foot"><div role="alert" class="error"></div><small><span id="credit-preview"></span>共享后，所有人可查看截图、内容和署名。</small><div class="cmd"><button type="submit" value="release" class="primary">保存并共享</button><button type="submit" value="local" class="outline">保存到本机</button></div></div>
 </form></dialog>
 <dialog id="release" aria-labelledby="pub-title">
 <div class="bar"><h2 id="pub-title">发布到共享手册</h2><button type="button" class="close">关闭</button></div>
@@ -160,7 +160,7 @@ catch(e){prompt('复制链接分享手册',url)}}
 <div class="my-subhead"><h3>我的案例</h3><button class="outline" id="mine-add" type="button">＋ 添加案例</button></div>
 <p id="my-count"></p><div id="my-list"></div>
 <div class="my-subhead"><h3>我的 Word 草案</h3><button class="outline" id="word-import" type="button">＋ 添加 Word</button><input id="word-file" type="file" accept=".docx" hidden multiple></div>
-<small class="word-hint">点击封面或参考案例名称可回到原案例。支持批量添加 .docx 文件。</small><p id="word-count" role="status"></p><small id="word-status" role="status"></small><div id="word-list"></div>
+<small class="word-hint">草案默认仅自己可见。逐份确认公开后，大家可在主页「最近更新」里预览和下载。</small><p id="word-count" role="status"></p><small id="word-status" role="status"></small><div id="word-list"></div>
 <div class="personal-actions"><button id="backup" class="outline" type="button">导出账号备份</button></div>
 <small id="backup-info" role="status">备份包含个人案例、截图和 Word 草案。换设备时，在登录页选择「从备份恢复」，再输入原手册密码。</small>
 </div></dialog><dialog id="public-link" aria-labelledby="shared-heading">
@@ -170,4 +170,4 @@ catch(e){prompt('复制链接分享手册',url)}}
  <div class="pv-top"><div><b id="preview-title"></b><small id="preview-date"></small></div><button type="button" id="preview-close" autofocus>关闭</button></div>
  <div id="preview-paper" tabindex="0" role="region" aria-label="草案正文"></div>
  <div class="pv-bottom"><button id="preview-prev" type="button">上一份</button><span id="preview-count" aria-live="polite"></span><button id="preview-next" type="button">下一份</button><button id="preview-download" type="button">下载 Word</button></div>
-</dialog><div id="feedback" role="status" hidden></div><script src="plan.js?v=19"></script><script src="entry.js?v=22"></script></body></html>
+</dialog><div id="feedback" role="status" hidden></div><script src="plan.js?v=19"></script><script src="entry.js?v=23"></script></body></html>

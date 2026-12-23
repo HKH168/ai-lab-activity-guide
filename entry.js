@@ -340,7 +340,7 @@ async function showProposal(docs,i){
  clearPaper()
  const version=viewVersion,prev=$('#preview-prev'),next=$('#preview-next')
  $('#preview-title').textContent=d.title
- $('#preview-date').textContent=new Date(d.created).toLocaleString('zh-CN')+(d.imported?' 导入':' 生成')
+ $('#preview-date').textContent=new Date(d.created).toLocaleString('zh-CN')+(d.sharedWord?' · '+d.addedBy+' 共享':d.imported?' 导入':' 生成')
  $('#preview-count').textContent=`${i+1} / ${docs.length}`
  prev.disabled=i===0
  next.disabled=i===docs.length-1
@@ -489,6 +489,13 @@ async function loadWords(){
    if(!d.imported)main.append(el('small','',d.level+'　'+d.n+' 人　预计 '+d.total+' 元'+(Number.isFinite(d.budget)?'　预算上限 '+d.budget+' 元':'')))
    const dl=button('下载 Word',()=>saveWordFile(d),'outline')
    const del=button('删除',async()=>{
+    if(d.shareKey){
+     try{
+      const list=await syncRequest()
+      syncWordList(list)
+      if(sharedDocs.has(d.uuid)){note.textContent='请先撤回这份 Word 的共享，再删除本机文件。';return}
+     }catch{note.textContent='暂时无法核实共享状态，请联网后重试。';return}
+    }
     if(!confirm('删除这份草案「'+d.title+'」？原案例和已下载的文件会保留。'))return
     try{
      await records(o=>o.delete(archiveId(account.id,d.uuid)),'readwrite')
@@ -501,8 +508,9 @@ async function loadWords(){
    const preview=button('预览',()=>showProposal(docs,docs.indexOf(d)),'word-preview')
    preview.setAttribute('aria-label','预览 '+d.title)
    preview.setAttribute('aria-haspopup','dialog')
-   acts.append(preview,dl,del);row.append(main,acts);box.append(row)
+   acts.append(preview,dl,wordSharing(d,account),del);row.append(main,acts);box.append(row)
   }
+  updateShareButtons()
  }catch{note.textContent='未能读取草案，请重试。'}
 }
 $('#word-import').onclick=()=>$('#word-file').click()
@@ -768,6 +776,7 @@ function render(){
  }
  const items=[...shared.filter(x=>!pendingEdit(ownedCopy(x.id)||{})),...drafts].filter(c=>!suppressed.has(c.id)).sort((a,b)=>a.created-b.created)
  for(const c of items)display(c,!ids.has(c.id)||pendingEdit(c))
+ renderRecent()
  $('.tag span').textContent=strip.children.length+' 条收藏　/　4 类玩法'
  groups.forEach(g=>{$('nav a[href="#'+g.id+'"] span').textContent=g.querySelectorAll('article').length+' 条'})
  if(typeof panel!=='undefined'&&!panel.hidden)renderPosts();if(items.length)$('header + .strip + small').textContent='点击封面查看案例。标有“仅本机”的内容不会随网址分享。'
@@ -1013,8 +1022,10 @@ function openEditor(c,fromPublic=false){
  form.reset();fail('');editID=c?.id||'';pics=c?[...c.images]:[];changed=false
  $('#credit-preview').textContent='添加人：'+(contributor(c)||'未署名')+'。'
  $('#auto-options').hidden=!!c
+ $('#auto-public').checked=!c
  const mineShared=!!c?.shareKey
  form.querySelector('[value=local]').hidden=mineShared
+ savePreference()
  form.querySelector('[value=release]').textContent=mineShared?'保存并同步修改':'保存并共享'
  $('#ed-title').textContent=mineShared?'编辑共享案例':fromPublic?'编辑个人版本，公开原版保留':c?'编辑本机案例':'添加案例'
  for(const k of ['title','url','author','text','use','record'])$('#c'+k).value=c?.[k]||''
@@ -1036,8 +1047,11 @@ for(const d of [editor,release,viewer]){
  d.oncancel=e=>{if(d===editor){e.preventDefault();d.querySelector('.close').click()}}
 }
 async function addPictures(files){
- if(!user||processing||autoBusy)return
- if(!editor.open)openEditor()
+ if(!user||processing||autoBusy||wordView.open)return
+ if(!editor.open){
+  openEditor()
+  if(!confirm('识别成功后，截图、案例内容和署名将公开到共享主页。确定共享？取消则仅保存到本机。')){$('#auto-public').checked=false;savePreference()}
+ }
  if(inFlight)stopScan()
  const previousCount=pics.length;fail('');processing=true
  try{
@@ -1078,7 +1092,7 @@ form.onsubmit=async e=>{
  if(!valid(c))return fail('请检查标题、图片和链接格式。')
  try{await db('put',c)}catch{return fail('浏览器没有足够的存储空间或禁止保存。请启用网站存储后再试。')}
  temp=temp.filter(x=>x.id!==c.id);temp.push(c);render();editor.close();jump(c.id)
- if(e.submitter?.value==='release'||prev?.shareKey)await writeCloud(c);else notify('已保存到本机。点击“发布给所有人”即可共享。')
+ if(e.submitter?.value==='release'||prev?.shareKey||(!e.submitter&&$('#auto-public').checked))await writeCloud(c);else notify('已保存到本机。点击“发布给所有人”即可共享。')
 }
 function publish(c){
  const {sourceId}=c,payload=publicFields(c)
@@ -1111,10 +1125,121 @@ const syncBase='https://weavelab-case-sync-hkh168.business-wor-5673.chatgpt.site
 const cloud=new Map(),writing=new Set()
 let staticCases=[],reading=false,changes=0
 const syncText=el('span','','正在更新共享案例…')
-const syncNow=button('刷新共享案例',()=>refreshCloud(true),'sync-now')
+const syncNow=button('刷新共享内容',()=>refreshCloud(true),'sync-now')
 const syncBar=el('div','sync-bar')
 syncBar.append(syncText,syncNow)
-$('header + .strip + small').after(syncBar)
+$('#toggle-covers').after(syncBar)
+
+const recent=el('div','recent-updates'),recentHead=el('div','recent-head'),recentList=el('div','recent-list')
+let showAll=false,wordsOnly=false
+const sharedDocs=new Map()
+const filterWords=button('共享 Word',()=>{wordsOnly=!wordsOnly;showAll=false;renderRecent()},'filter-words')
+const expandUpdates=button('展开全部',()=>{showAll=!showAll;renderRecent()},'more-updates')
+recent.id='recent-updates'
+recentHead.append(el('b','','最近更新'),filterWords,expandUpdates)
+recent.append(recentHead,recentList)
+syncBar.after(recent)
+function renderRecent(){
+ const rows=(wordsOnly?[]:shared).filter(c=>!removed.has(c.id)&&document.getElementById(c.id)).map(c=>({
+  id:c.id,title:c.title,addedBy:safeName(c.addedBy)||'未署名',image:c.images[0],
+  time:c.updated||c.created,action:c.updated>c.created?'更新了案例':'添加了案例'
+ }))
+ for(const d of sharedDocs.values())rows.push({...d,word:true,time:d.created,action:'共享了 Word 草案'})
+ rows.sort((a,b)=>b.time-a.time)
+ recent.hidden=!rows.length&&!wordsOnly
+ filterWords.textContent=wordsOnly?'查看全部动态':'共享 Word（'+sharedDocs.size+'）'
+ filterWords.setAttribute('aria-pressed',String(wordsOnly))
+ expandUpdates.hidden=rows.length<=3
+ expandUpdates.textContent=showAll?'收起':'查看全部（'+rows.length+'）'
+ expandUpdates.setAttribute('aria-expanded',String(showAll))
+ recentList.replaceChildren()
+ if(!rows.length&&wordsOnly)recentList.append(el('small','','还没有共享的 Word。可在「我的」中选择一份草案，确认后公开。'))
+ for(const row of showAll?rows:rows.slice(0,3)){
+  const item=row.word?button('',()=>previewPublicWord(row,item),'recent-item'):link('','#'+row.id,'recent-item')
+  const label=el('div'),when=new Date(row.time)
+  const date=row.id===street.id?'2026/12/22':when.toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
+  label.append(el('b','',row.title),el('small','',row.addedBy+' '+row.action+' · '+date))
+  item.append(row.word?el('span','recent-doc','W'):photo(row.image,''),label,el('span','recent-open',row.word?'预览 Word':'查看案例'))
+  if(!row.word)item.onclick=e=>{e.preventDefault();jump(row.id)}
+  recentList.append(item)
+ }
+}
+
+
+function syncWordList(list){
+ const rows=list.filter(d=>/^draft-[a-f0-9-]{36}$/.test(d.id)&&typeof d.title==='string'&&safeName(d.addedBy)&&Number.isFinite(d.created))
+ const dirty=rows.length!==sharedDocs.size||rows.some(v=>sharedDocs.get(v.id)?.rev!==v.rev)
+ if(!dirty)return
+ sharedDocs.clear()
+ for(const d of rows)sharedDocs.set(d.id,d)
+ renderRecent()
+ updateShareButtons()
+}
+async function previewPublicWord(row,item){
+ if(item.disabled)return
+ item.disabled=true
+ const label=item.querySelector('.recent-open')
+ label.textContent='读取中…'
+ try{
+  const doc=await syncRequest('/'+row.id)
+  if(!user||!sharedDocs.has(row.id))return
+  if(doc.id!==row.id||typeof doc.file!=='string'||!doc.file.startsWith('UEsDB'))throw Error()
+  const title=row.title.replace(/\.docx$/i,'')
+  const name=title.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'.docx'
+  await showProposal([{...row,title,name,file:doc.file,sharedWord:true}],0)
+ }catch{notify('暂时无法预览，文件可能已撤回。请刷新共享内容后重试。')}
+ finally{item.disabled=false;label.textContent='预览 Word'}
+}
+function updateShareButtons(){
+ for(const btn of all('.word-share')){
+  const active=sharedDocs.has(btn.dataset.id)
+  btn.textContent=active?'撤回共享':'公开这份 Word'
+  btn.classList.toggle('is-shared',active)
+ }
+}
+function wordSharing(d,account){
+ const btn=button('',async()=>{
+  if(user!==account||btn.disabled)return
+  const remove=sharedDocs.has(d.uuid)
+  const promptText=remove?'撤回「'+d.title+'」的公开版本？你的本机原件将保留，已经下载的副本无法收回。':
+    '公开「'+d.title+'」和署名「'+account.name+'」？\n\n任何人都可以查看和下载完整 Word，包括文档属性、批注和修订记录。请确认有权公开，且文件中没有私人信息。只会共享这一份。'
+  if(!confirm(promptText))return
+  const row=btn.closest('.word-row')
+  const buttons=Array.from(row.querySelectorAll('button,select'))
+  buttons.forEach(b=>b.disabled=true)
+  const status=$('#word-status')
+  status.textContent=remove?'正在撤回共享…':'正在公开这份 Word…'
+  try{
+   const id=archiveId(account.id,d.uuid)
+   const current=await readDraft(await records(o=>o.get(id)),account.id,account.key)
+   if(user!==account)return
+   if(!current.shareKey){
+    if(remove)throw Error()
+    current.shareKey=Array.from(bytes(32),b=>b.toString(16).padStart(2,'0')).join('')
+    const record=await seal(account.key,id,current)
+    await records(o=>o.put(record),'readwrite')
+   }
+   d.shareKey=current.shareKey
+   const meta={title:Array.from(current.title).slice(0,55).join(''),addedBy:account.name}
+   const result=await syncRequest('/'+d.uuid,{remove,secret:current.shareKey,item:remove?undefined:{...meta,file:current.file}})
+   if(user!==account)return
+   if(remove){
+    if(!result.ok)throw Error()
+    sharedDocs.delete(d.uuid)
+   }else{
+    if(!result.rev)throw Error()
+    sharedDocs.set(d.uuid,{...meta,id:d.uuid,created:result.created,rev:result.rev})
+   }
+   changes++
+   renderRecent()
+   status.textContent=remove?'已撤回共享，本机原件仍在。':'已公开，可在主页「最近更新」中预览。'
+  }catch{status.textContent='未能确认共享状态，请刷新后重试。本机文件已保留。'}
+  finally{buttons.forEach(b=>b.disabled=false);updateShareButtons()}
+ },'word-share')
+ btn.dataset.id=d.uuid
+ return btn
+}
+
 function combine(){
  shared=[street,...staticCases,...Array.from(cloud.values(),v=>v.item)]
 }
@@ -1155,6 +1280,7 @@ async function refreshCloud(manual=false){
   }
   await Promise.all(Array.from({length:4},worker))
   if(generation!==changes||!user)return
+  syncWordList(list)
   if(dirty||cloud.size!==next.size){
    const anchor=location.hash.slice(1),missing=anchor.startsWith('case-')&&!document.getElementById(anchor)
    cloud.clear()
@@ -1162,7 +1288,7 @@ async function refreshCloud(manual=false){
    refreshCards()
    if(missing)jump(anchor)
   }
-  syncText.textContent=failed?'部分共享案例暂时未加载，请重试。':'共享案例已更新 · '+new Date().toLocaleTimeString('zh-CN',{hour12:false})
+  syncText.textContent=failed?'部分共享案例暂时未加载，请重试。':'共享内容已更新 · '+new Date().toLocaleTimeString('zh-CN',{hour12:false})
  }catch{syncText.textContent='暂时无法连接共享服务，当前列表可能不全。'}
  finally{reading=false;syncNow.disabled=false}
 }
@@ -1202,7 +1328,7 @@ async function writeCloud(c,remove=false){
    await db('delete',id);temp=temp.filter(x=>x.id!==id)
   }else{
    if(!res.rev)throw Error()
-   cloud.set(id,{rev:res.rev,item:{...payload,created:res.created}})
+   cloud.set(id,{rev:res.rev,item:{...payload,created:res.created,updated:res.updated}})
    delete local.pendingShare
    await db('put',local)
   }
@@ -1426,8 +1552,15 @@ async function startGuide(){
  }catch{msg.textContent='请允许此站点使用浏览器存储，再刷新页面。'}
  $('#starting').hidden=true;gate.hidden=false
 }
-$('#auto-public').onchange=()=>{if($('#auto-public').checked)$('#auto-store').checked=true}
-$('#auto-store').addEventListener('change',()=>{if(!$('#auto-store').checked)$('#auto-public').checked=false})
+// Keep keyboard submission and the highlighted button aligned with the privacy choice.
+function savePreference(){
+ const local=form.querySelector('[value=local]'),publish=form.querySelector('[value=release]')
+ const share=local.hidden||$('#auto-public').checked
+ const primary=share?publish:local,other=share?local:publish
+ primary.className='primary';other.className='outline'
+ primary.parentNode.prepend(primary)
+}
+$('#auto-public').onchange=savePreference
 const street=publishedStreet()
 shared=[street]
 startGuide()
